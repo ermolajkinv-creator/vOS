@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "name": "Матча",
+  "accent": "#167761",
+  "wallpaper": 2,
+  "glass": 68,
+  "columns": 5,
+  "clock": 0,
+  "weight": 450,
+  "themedIcons": true
+}

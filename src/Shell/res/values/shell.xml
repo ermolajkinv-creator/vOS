@@ -1,0 +1,47 @@
+<resources>
+    <!-- These are dimensions consumed by the native SystemUI clock, QS and shade. -->
+    <dimen name="large_clock_text_size">164dp</dimen>
+    <dimen name="small_clock_text_size">74dp</dimen>
+    <dimen name="small_clock_height">102dp</dimen>
+    <dimen name="small_clock_padding_top">35dp</dimen>
+    <dimen name="clock_padding_start">24dp</dimen>
+    <dimen name="keyguard_large_clock_top_margin">-101dp</dimen>
+    <dimen name="keyguard_clock_top_margin">23dp</dimen>
+    <dimen name="clock_vertical_digit_buffer">5dp</dimen>
+    <item name="keyguard_clock_line_spacing_scale" type="dimen" format="float">0.79</item>
+    <dimen name="keyguard_affordance_fixed_radius">27dp</dimen>
+    <dimen name="keyguard_affordance_horizontal_offset">22dp</dimen>
+    <dimen name="keyguard_affordance_vertical_offset">34dp</dimen>
+    <color name="keyguard_shadow_color">#78243660</color>
+    <bool name="custom_lockscreen_shortcuts_enabled">true</bool>
+    <bool name="long_press_keyguard_customize_lockscreen_enabled">true</bool>
+    <dimen name="notification_corner_radius">32dp</dimen>
+    <dimen name="notification_corner_radius_small">14dp</dimen>
+    <dimen name="notification_side_paddings_single">14dp</dimen>
+    <dimen name="qs_corner_radius">36dp</dimen>
+    <dimen name="qs_tile_text_size">15sp</dimen>
+    <dimen name="qs_horizontal_margin">16dp</dimen>
+    <dimen name="qs_panel_padding">14dp</dimen>
+    <dimen name="max_window_blur_radius">51px</dimen>
+    <dimen name="max_shade_window_blur_radius">46dp</dimen>
+    <dimen name="max_shade_content_blur_radius">31px</dimen>
+    <color name="notification_scrim_base">#bdc9defa</color>
+    <integer name="quick_settings_infinite_grid_num_columns">4</integer>
+    <integer name="quick_settings_dual_shade_num_columns">4</integer>
+    <string name="quick_settings_tiles_default_split" translatable="false">wifi,bt,cell,custom(org.vos.studio/.ControlTile),flashlight,rotation,dnd,airplane,battery,alarm,screenrecord,cast,controls</string>
+    <string-array name="quick_settings_large_tiles_default_split" translatable="false"><item>wifi</item><item>bt</item><item>cell</item><item>custom(org.vos.studio/.ControlTile)</item></string-array>
+    <bool name="config_useDualShadeSetting">true</bool>
+    <bool name="config_dualShadeEnabledByDefault">true</bool>
+    <bool name="config_supportBlurredWallpaper">true</bool>
+    <bool name="notification_scrim_transparent">true</bool>
+    <dimen name="keyguard_shortcuts_blur_radius">27dp</dimen>
+    <dimen name="notification_scrim_corner_radius">38dp</dimen>
+    <dimen name="common_tile_default_active_tile_corner_radius">32dp</dimen>
+    <dimen name="common_tile_default_active_icon_corner_radius">28dp</dimen>
+    <dimen name="common_tile_default_inactive_tile_corner_radius">34dp</dimen>
+    <dimen name="media_output_dialog_corner_radius">32dp</dimen>
+    <dimen name="overlay_shade_panel_shape_radius">40dp</dimen>
+    <dimen name="volume_dialog_background_corner_radius">37dp</dimen>
+    <dimen name="volume_dialog_floating_slider_background_corner_radius">30dp</dimen>
+    <dimen name="volume_dialog_horizontal_background_corner_radius">34dp</dimen>
+</resources>

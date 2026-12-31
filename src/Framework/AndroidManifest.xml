@@ -1,0 +1,4 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.vos.overlay.framework">
+    <overlay android:targetPackage="android" android:isStatic="true" android:priority="880"/>
+    <application android:hasCode="false" android:label="vOS • Система"/>
+</manifest>

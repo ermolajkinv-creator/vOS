@@ -1,0 +1,16 @@
+.keys/
+.build/
+base/
+work/
+out/
+__pycache__/
+*.pk8
+*.pem
+!reports/*.x509.pem
+
+reports/
+previews/
+*.tar.gz
+*.jks
+*.keystore
+*.key

@@ -1,0 +1,6 @@
+<resources>
+    <string name="config_icon_mask" translatable="false">M50,0 C90,0 100,10 100,50 C100,90 90,100 50,100 C10,100 0,90 0,50 C0,10 10,0 50,0 Z</string>
+    <dimen name="dialog_corner_radius">32dp</dimen>
+    <dimen name="config_dialogCornerRadius">32dp</dimen>
+    <dimen name="config_buttonCornerRadius">24dp</dimen>
+</resources>

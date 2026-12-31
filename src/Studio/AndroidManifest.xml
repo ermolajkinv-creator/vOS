@@ -1,0 +1,43 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.vos.studio">
+  <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"/>
+  <uses-permission android:name="android.permission.WRITE_SETTINGS"/>
+  <uses-permission android:name="android.permission.SET_WALLPAPER"/>
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+  <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+  <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+  <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+  <uses-permission android:name="android.permission.CAMERA"/>
+  <uses-feature android:name="android.hardware.camera" android:required="false"/>
+  <uses-feature android:name="android.hardware.camera.flash" android:required="false"/>
+  <uses-feature android:name="android.hardware.bluetooth" android:required="false"/>
+  <application android:allowBackup="false" android:label="Темы vOS" android:theme="@style/Studio" android:icon="@mipmap/store" android:hardwareAccelerated="true">
+    <activity android:name=".StudioActivity" android:exported="true">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+      <intent-filter><action android:name="com.android.settings.action.EXTRA_SETTINGS"/></intent-filter>
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <data android:scheme="content" android:mimeType="application/vnd.vos.theme"/>
+      </intent-filter>
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <data android:scheme="content" android:host="*" android:mimeType="*/*" android:pathSuffix=".vts"/>
+        <data android:pathSuffix=".VTS"/>
+      </intent-filter>
+      <meta-data android:name="com.android.settings.category" android:value="com.android.settings.category.ia.display"/>
+      <meta-data android:name="com.android.settings.title" android:resource="@string/vos_title"/>
+      <meta-data android:name="com.android.settings.summary" android:resource="@string/vos_summary"/>
+      <meta-data android:name="com.android.settings.icon" android:resource="@drawable/tile"/>
+      <meta-data android:name="com.android.settings.keyhint" android:value="vos_studio"/>
+    </activity>
+    <activity android:name=".ControlActivity" android:exported="true" android:label="Центр управления" android:excludeFromRecents="true" android:launchMode="singleTop"/>
+    <receiver android:name=".FirstBoot" android:exported="false">
+      <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter>
+    </receiver>
+    <service android:name=".ControlTile" android:label="Центр vOS" android:icon="@drawable/tile" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" android:exported="true">
+      <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
+    </service>
+  </application>
+</manifest>

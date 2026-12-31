@@ -1,0 +1,55 @@
+// Optional source-tree integration. Place this directory at vendor/vos.
+android_app {
+    name: "vOSHome",
+    manifest: "src/Home/AndroidManifest.xml",
+    srcs: ["src/Home/java/**/*.java", "src/Common/java/**/*.java"],
+    resource_dirs: ["src/Home/res"],
+    sdk_version: "current",
+    min_sdk_version: "33",
+    target_sdk_version: "35",
+    product_specific: true,
+}
+
+android_app {
+    name: "vOSStudio",
+    manifest: "src/Studio/AndroidManifest.xml",
+    srcs: ["src/Studio/java/**/*.java", "src/Common/java/**/*.java"],
+    resource_dirs: ["src/Studio/res"],
+    asset_dirs: ["themes"],
+    sdk_version: "current",
+    min_sdk_version: "33",
+    target_sdk_version: "35",
+    product_specific: true,
+    privileged: true,
+    required: ["vos-studio-permissions"],
+}
+
+prebuilt_etc {
+    name: "vos-studio-permissions",
+    src: "src/privapp-permissions-vOS.xml",
+    filename_from_src: true,
+    sub_dir: "permissions",
+    product_specific: true,
+}
+prebuilt_etc {
+    name: "vos-preferred-home",
+    src: "src/vos-home.xml",
+    filename_from_src: true,
+    sub_dir: "preferred-apps",
+    product_specific: true,
+}
+
+runtime_resource_overlay {
+    name: "vOSShell",
+    manifest: "src/Shell/AndroidManifest.xml",
+    resource_dirs: ["src/Shell/res"],
+    product_specific: true,
+    sdk_version: "current",
+}
+runtime_resource_overlay {
+    name: "vOSFramework",
+    manifest: "src/Framework/AndroidManifest.xml",
+    resource_dirs: ["src/Framework/res"],
+    product_specific: true,
+    sdk_version: "current",
+}

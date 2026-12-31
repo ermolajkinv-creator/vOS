@@ -1,0 +1,95 @@
+package org.vos.studio;
+
+import android.app.*;
+import android.content.*;
+import android.graphics.Color;
+import android.provider.Settings;
+import android.util.Log;
+import org.json.JSONObject;
+import org.json.JSONArray;
+import java.io.InputStream;
+
+public class FirstBoot extends BroadcastReceiver {
+    static final int[] WALL={R.drawable.wall0,R.drawable.wall1,R.drawable.wall2,R.drawable.wall3,R.drawable.wall4};
+    static final String[] NAMES={"Лазурь","Персик","Мята","Ирис","Графит"};
+    static final String[] COLORS={"3979FF","FA6856","009D86","8861FC","737F91"};
+    static final String THEME="theme_customization_overlay_packages";
+    static int read(Context c,String key,int fallback){
+        try{return Settings.Secure.getInt(c.getContentResolver(),key,fallback);}
+        catch(Exception e){return fallback;}
+    }
+    static int style(Context c){return Math.max(0,Math.min(4,read(c,"vos_style",0)));}
+    static String accent(Context c,int i){
+        String fallback="#"+COLORS[i];
+        try{
+            String rgb=Settings.Secure.getString(c.getContentResolver(),"vos_accent");
+            return rgb!=null&&rgb.matches("#[a-fA-F0-9]{6}")?rgb:fallback;
+        }catch(SecurityException ignored){return fallback;}
+    }
+    static void put(Context c,String key,int n){
+        if(!Settings.Secure.putInt(c.getContentResolver(),key,n))throw new SecurityException(key);
+    }
+    static void apply(Context c,int i,int amount,int columns,int clock,int weight,boolean wallpaper,boolean lock)throws Exception{
+        apply(c,i,amount,columns,clock,weight,wallpaper,lock,"#"+COLORS[i],true,true);
+    }
+    static void apply(Context c,int i,int amount,int columns,int clock,int weight,boolean wallpaper,
+                      boolean lock,String accent,boolean themedIcons,boolean glassEnabled)throws Exception{
+        if(!accent.matches("#[a-fA-F0-9]{6}"))throw new IllegalArgumentException("accent");
+        String rgb=accent.substring(1).toUpperCase(java.util.Locale.ROOT);
+        if(c.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS")!=0)
+            throw new SecurityException("WRITE_SECURE_SETTINGS");
+        WallpaperManager wm=c.getSystemService(WallpaperManager.class);
+        if((wallpaper||lock) && wm.isWallpaperSupported() && wm.isSetWallpaperAllowed()){
+            int which=(wallpaper?WallpaperManager.FLAG_SYSTEM:0)|(lock?WallpaperManager.FLAG_LOCK:0);
+            try(InputStream f=c.getResources().openRawResource(WALL[i])){
+                wm.setStream(f,null,true,which);
+            }
+        }
+        ContentResolver r=c.getContentResolver();
+        String raw=Settings.Secure.getString(r,THEME);
+        JSONObject j;
+        try{j=new JSONObject(raw);}catch(Exception e){j=new JSONObject();}
+        String p="android.theme.customization.";
+        j.put(p+"system_palette",rgb).put(p+"accent_color",rgb)
+            .put(p+"theme_style",i==4&&rgb.equals(COLORS[4])?"MONOCHROMATIC":"VIBRANT")
+            .put(p+"color_source","preset").put("_applied_timestamp",System.currentTimeMillis());
+        j.remove(p+"color_index"); j.remove(p+"color_both");
+        if(!Settings.Secure.putString(r,THEME,j.toString()))throw new SecurityException(THEME);
+        if(!Settings.Secure.putString(r,"vos_accent","#"+rgb))throw new SecurityException("vos_accent");
+        put(c,"vos_themed_icons",themedIcons?1:0);
+        put(c,"vos_glass_enabled",glassEnabled?1:0);
+        put(c,"vos_glass",amount);put(c,"vos_columns",columns);
+        put(c,"lockscreen_use_double_line_clock",clock);
+        if(android.os.Build.VERSION.SDK_INT>=36){
+            int[] colors={0xffe6f4ff,0xffffeadb,0xffdbffed,0xfff4e3ff,0xfff2f4fb};
+            if(!rgb.equals(COLORS[i])){
+                int color=Color.parseColor(accent);
+                colors[i]=Color.rgb(204+Color.red(color)/5,204+Color.green(color)/5,204+Color.blue(color)/5);
+            }
+            JSONArray axes=new JSONArray();
+            axes.put(new JSONObject().put("key","wght").put("value",weight));
+            axes.put(new JSONObject().put("key","wdth").put("value",weight>600?70:100));
+            axes.put(new JSONObject().put("key","ROND").put("value",100));
+            JSONObject face=new JSONObject().put("clockId","DEFAULT").put("seedColor",colors[i]).put("axes",axes)
+                .put("metadata",new JSONObject().put("appliedTimestamp",System.currentTimeMillis()));
+            if(!Settings.Secure.putString(r,"lock_screen_custom_clock_face",face.toString()))throw new SecurityException("clock");
+        }
+        put(c,"vos_clock_weight",weight);put(c,"vos_style",i);
+        c.getSharedPreferences("studio",0).edit().putBoolean("installed",true).commit();
+    }
+    @Override public void onReceive(Context c,Intent intent){
+        if(!Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())||c.getSharedPreferences("studio",0).getBoolean("installed",false))return;
+        PendingResult result=goAsync();
+        new Thread(()->{
+            try{
+                WallpaperManager w=c.getSystemService(WallpaperManager.class);
+                if(w.getWallpaperId(WallpaperManager.FLAG_SYSTEM)<=0 &&
+                   w.getWallpaperId(WallpaperManager.FLAG_LOCK)<=0 &&
+                   Settings.Secure.getString(c.getContentResolver(),THEME)==null)
+                    apply(c,0,75,4,1,400,true,true);
+                else c.getSharedPreferences("studio",0).edit().putBoolean("installed",true).commit();
+            }catch(Exception e){Log.e("vOS","Initial theme",e);}
+            finally{result.finish();}
+        }).start();
+    }
+}

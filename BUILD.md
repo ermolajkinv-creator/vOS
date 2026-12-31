@@ -1,0 +1,119 @@
+# Пересборка vOS 1.0 на базе LineageOS 24.0
+
+Скрипт компилирует приложения и системные оверлеи vOS, встраивает их в готовые образы Android 17 и подписывает результат локальными ключами. Саму LineageOS из исходников он не компилирует. Сборка выполняется без root, подключения телефона, ADB и Fastboot. Автоматической установки нет.
+
+Команды ниже выполняются в Bash из корня клонированного репозитория. При первом запуске подготовьте инструменты и исходные архивы. Если они уже на месте, переходите к [запуску](#запуск-в-подготовленной-папке).
+
+Исходный код vOS распространяется под GPL-3.0-only. Отдельно загружаемые образы и инструменты имеют собственные лицензии.
+
+## Подготовка после git clone на Linux x86-64
+
+Для новой рабочей папки разумно выделить около 55 ГиБ с запасом на промежуточные образы. Фактический расход зависит от поддержки копирования при записи. Выберите путь без пробелов. Для проверок нужен `python` версии 3.11 или новее с включёнными `assert`. Достаточно стандартной библиотеки.
+
+В локальной среде использованы Bash 5.3.20, GNU coreutils 9.12, diffutils 3.12, GNU findutils 4.11.0, Python 3.14.10, OpenJDK 27.0.1.1, OpenSSL 4.1.1, `avbtool` 1.4.0, e2fsprogs 1.47.4, `bsdtar` 3.8.11, Brotli 1.2.1 и UnZip 6.00. Они должны быть доступны через `PATH`. Из e2fsprogs используются `debugfs`, `e2fsck` и `resize2fs`.
+
+Проверьте доступность команд и создайте каталоги. В Arch Linux программа `avbtool` входит в пакет `android-tools`. Для загрузки файлов из примера нужен `curl`.
+
+```bash
+(
+  set -e
+  test -f tools/rebuild.sh
+  test -s art/bootanimation.zip
+  for tool in bash python java javac openssl avbtool bsdtar brotli unzip curl \
+    debugfs e2fsck resize2fs sha256sum cmp cp find
+  do
+    if ! command -v "$tool" >/dev/null
+    then
+      echo "Не найдена команда $tool" >&2
+      exit 1
+    fi
+  done
+  python -c 'from hashlib import file_digest'
+  mkdir -p .build base/{maltose,gsi24,begonia}
+)
+```
+
+### Инструменты
+
+Этот блок загружает Android SDK Build-Tools 35.0.0, Android SDK Platform 35 ревизии 2 и avbroot 3.41.1. Он проверяет SHA-256 архивов до распаковки. Запустите его один раз в новой копии проекта.
+
+```bash
+(
+  set -euo pipefail
+  cd .build
+  sdk=https://dl.google.com/android/repository
+  curl -fL --retry 3 "$sdk/build-tools_r35_linux.zip" -o build-tools.zip
+  curl -fL --retry 3 "$sdk/platform-35_r02.zip" -o platform.zip
+  curl -fL --retry 3 -o avbroot.zip \
+    https://github.com/chenxiaolong/avbroot/releases/download/v3.41.1/avbroot-3.41.1-x86_64-unknown-linux-gnu.zip
+  sha256sum --check <<'HASHES'
+bd3a4966912eb8b30ed0d00b0cda6b6543b949d5ffe00bea54c04c81e1561d88  build-tools.zip
+0988cacad01b38a18a47bac14a0695f246bc76c1b06c0eeb8eb0dc825ab0c8e0  platform.zip
+caff9f4e0cf35a10d5df4672b2f62b406b4328846a32ea8126bf57a71e440bc4  avbroot.zip
+HASHES
+  unzip -qo build-tools.zip
+  unzip -qo platform.zip
+  unzip -qo avbroot.zip
+  chmod +x avbroot android-15/{aapt2,d8,zipalign,apksigner}
+  test -s android-35/android.jar
+  ./avbroot --version
+)
+```
+
+Сохраните имена каталогов из ZIP. Скрипты ожидают Build-Tools в `.build/android-15/`, а платформу SDK в `.build/android-35/`.
+
+### Исходные архивы
+
+Если папка уже подготовлена, повторно загружать файлы не нужно. Для новой копии проекта сохраните каждый архив под указанным именем. Путь указан относительно корня проекта.
+
+| Источник | Путь | SHA-256 |
+|---|---|---|
+| [LineageOS 24.0 для rosemary, 30.12.2026](https://mirrorbits.lineageos.org/full/rosemary/20261230/lineage-24.0-20261230-nightly-rosemary-signed.zip) | `base/maltose/lineage-24.0-20261230-nightly-rosemary-signed.zip` | `52107a531445ebd06045eab4e10e4edb04b1b79bffc1506e7f484ba42e796040` |
+| [GSI 24.0 от 3Rr0rExE404, 15.12.2026](https://github.com/3Rr0rExE404/LineageOS_gsi/releases/download/24.0-2026.12.15/system-bvN4-2026.12.15.7z) | `base/gsi24/system-bvN4-2026.12.15.7z` | `ed2175f19f8168bc78a0e3887b66c8f5a419e2abca35f6fbca546b684417877a` |
+| [Неофициальная LineageOS 23.2 для begonia, 28.03.2026](https://sourceforge.net/projects/danascape/files/begonia/lineage-23.2/20260328/lineage-23.2-20260328-UNOFFICIAL-begonia.zip/download) | `base/begonia/lineage-23.2-20260328-UNOFFICIAL-begonia.zip` | `15c33abc317f543391469d636feb42ed6539761a1b651e6a4390fd784e7193ca` |
+
+Для `maltose` исходную подпись проверили [утилитой LineageOS](https://github.com/LineageOS/update_verifier). Для GSI хеш соответствует метаданным релиза GitHub. Для `begonia` SHA-256 вычислен локально после сверки с SHA-1 и MD5 на SourceForge. Другая дата выпуска требует повторной проверки разметки и совместимости.
+
+Эти же три файла можно загрузить из терминала. Для подготовки потребуется около 3,3 ГиБ трафика. Если зеркало удалило выпуск, используйте сохранённую копию с тем же SHA-256. Проверка при запуске сборки отклонит другую версию и HTML-страницу вместо ZIP.
+
+```bash
+(
+  set -euo pipefail
+  m=lineage-24.0-20261230-nightly-rosemary-signed.zip
+  g=system-bvN4-2026.12.15.7z
+  b=lineage-23.2-20260328-UNOFFICIAL-begonia.zip
+  curl -fL --retry 3 -o "base/maltose/$m" \
+    "https://mirrorbits.lineageos.org/full/rosemary/20261230/$m"
+  curl -fL --retry 3 -o "base/gsi24/$g" \
+    "https://github.com/3Rr0rExE404/LineageOS_gsi/releases/download/24.0-2026.12.15/$g"
+  curl -fL --retry 3 -o "base/begonia/$b" \
+    "https://sourceforge.net/projects/danascape/files/begonia/lineage-23.2/20260328/$b/download"
+)
+```
+
+## Запуск в подготовленной папке
+
+Сохраните нужные прежние сборки отдельно. Скрипт перезаписывает одноимённые файлы в `work/`, `out/` и `reports/`. Все три исходных архива должны находиться на месте. Скрипт сам создаёт `work/`, `out/`, `reports/` и `.keys/`. Загрузка файлов в него не входит.
+
+```bash
+unset PYTHONOPTIMIZE VOS_BUILD_TOOLS VOS_PLATFORM
+bash tools/rebuild.sh
+```
+
+Сначала скрипт сверяет SHA-256 исходных архивов. После сборки он проверяет образы, подписи, ресурсы и содержимое ZIP. Если команда завершилась с ошибкой, файлы в `out/` могут относиться к разным запускам. Итоги проверок находятся в `reports/checks.txt`, журналы и перечни изменений по каждой цели — в `reports/*.log` и `reports/*.json`. Повторно проверить контрольные суммы готовых файлов можно из корня проекта.
+
+```bash
+(cd out && sha256sum --check SHA256SUMS)
+```
+
+**Ключи подписи.** При первом запуске `tools/keys.sh` создаёт в `.keys/` ключи AVB, OTA и приложений. Храните закрытую резервную копию для следующих выпусков. Не публикуйте эту папку и не отправляйте весь рабочий каталог. Скрипт копирует в `reports/` открытые ключи и сертификаты. Журналы сборки могут содержать абсолютные пути с именем пользователя. Проверьте их перед публикацией. Новые ключи изменят подписи. Из-за ключей и временных меток повторная сборка может дать другие SHA-256.
+
+## Что получится в out/
+
+- **maltose** — тестовый A/B OTA ZIP для Redmi Note 10S. В исходной сборке `rosemary` вариант `maltose` явно указан в списке устройств. Пакет сохраняет низкоуровневые разделы исходной OTA.
+- **begonia** — экспериментальный блочный OTA ZIP для Redmi Note 8 Pro Global и EU. Системный раздел взят из GSI 24.0, а `boot`, `dtbo` и `vendor` — из [сборки 23.2 для устройства](https://squadri.me/devices/begonia-lineageos/). Версия India и `begoniain` исключены.
+- **GSI arm64** — отдельный образ раздела `system` в формате ext4. Для загрузки ему нужны совместимые аппаратные разделы устройства.
+
+Все три результата имеют пометку `TEST`. Локальные проверки не подтверждают загрузку на телефоне, работу модема, камеры или других аппаратных компонентов. Подпись vOS отличается от подписи LineageOS.
+
+Файлы `Android.bp` и `lineage/vos.mk` предназначены для отдельной интеграции в дерево LineageOS через `vendor/vos`. Скрипт `tools/rebuild.sh` их не использует. Сборка этих модулей через Soong не проверялась.

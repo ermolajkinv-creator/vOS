@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "name": "Сумерки",
+  "accent": "#9B86F6",
+  "wallpaper": 4,
+  "glass": 40,
+  "glassEnabled": false,
+  "columns": 6,
+  "clock": 1,
+  "weight": 700,
+  "themedIcons": true
+}

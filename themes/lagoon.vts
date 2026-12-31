@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "name": "Тихая лагуна",
+  "accent": "#087DB3",
+  "wallpaper": 0,
+  "glass": 82,
+  "columns": 4,
+  "clock": 1,
+  "weight": 300,
+  "themedIcons": true
+}

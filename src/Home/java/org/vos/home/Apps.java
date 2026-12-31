@@ -1,0 +1,199 @@
+package org.vos.home;
+
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.pm.LauncherActivityInfo;
+import android.content.pm.LauncherApps;
+import android.graphics.*;
+import android.graphics.drawable.AdaptiveIconDrawable;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
+import android.os.Process;
+import android.os.UserHandle;
+import android.os.UserManager;
+import android.util.LruCache;
+
+import java.text.Collator;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+final class Apps {
+    static final class Entry {
+        final LauncherActivityInfo info;
+        final ComponentName component;
+        final String key, name, search;
+        final boolean primary;
+
+        Entry(LauncherActivityInfo info, long serial) {
+            this.info = info;
+            component = info.getComponentName();
+            key = serial + "@" + component.flattenToShortString();
+            primary = info.getUser().equals(Process.myUserHandle());
+            CharSequence label = info.getLabel();
+            name = label == null ? component.getPackageName() : label.toString().trim();
+            search = normalize(name + " " + component.getPackageName());
+        }
+    }
+
+    static String normalize(String text) {
+        return text.toLowerCase(Locale.getDefault()).replace('ё', 'е');
+    }
+
+    private final Context context;
+    private final int size;
+    private final LauncherApps apps;
+    private final UserManager users;
+    private final LruCache<String, Bitmap> icons = new LruCache<String, Bitmap>(8 * 1024 * 1024) {
+        @Override protected int sizeOf(String key, Bitmap value) { return value.getAllocationByteCount(); }
+    };
+
+    Apps(Context context, int size) {
+        this.context = context.getApplicationContext();
+        this.size = size;
+        apps = context.getSystemService(LauncherApps.class);
+        users = context.getSystemService(UserManager.class);
+    }
+
+    LinkedHashMap<String, Entry> scan() {
+        ArrayList<Entry> found = new ArrayList<>();
+        for (UserHandle profile : apps.getProfiles()) {
+            try {
+                long serial = users.getSerialNumberForUser(profile);
+                if (serial < 0) continue;
+                for (LauncherActivityInfo info : apps.getActivityList(null, profile)) {
+                    if (info.getComponentName().getPackageName().equals(context.getPackageName())) continue;
+                    try { found.add(new Entry(info, serial)); }
+                    catch (RuntimeException removed) { /* Package disappeared during the scan. */ }
+                }
+            } catch (RuntimeException unavailable) { /* Locked or suspended profile. */ }
+        }
+        Collator order = Collator.getInstance();
+        found.sort((a,b) -> order.compare(a.name, b.name));
+        LinkedHashMap<String, Entry> result = new LinkedHashMap<>();
+        for (Entry entry : found) result.put(entry.key, entry);
+        return result;
+    }
+
+    // Choose only apps present on this build. No placeholders, ads or store links.
+    static void defaults(HomeOrder order, LinkedHashMap<String, Entry> found, int columns) {
+        order.home.clear();
+        order.dock.clear();
+        String[][] preferredDock = {
+            {"com.android.dialer", "com.google.android.dialer"},
+            {"com.android.messaging", "com.google.android.apps.messaging", "com.android.mms"},
+            {"org.lineageos.jelly", "com.android.browser", "com.android.chrome", "org.mozilla.firefox"},
+            {"org.lineageos.aperture", "com.android.camera2", "com.google.android.GoogleCamera"}
+        };
+        String[][] preferredHome = {
+            {"org.vos.studio"},
+            {"org.lineageos.glimpse","com.android.gallery3d","com.google.android.apps.photos"},
+            {"com.android.contacts","com.google.android.contacts"},
+            {"com.android.settings"},
+            {"com.android.calendar","org.lineageos.etar","com.google.android.calendar"},
+            {"com.android.deskclock","com.google.android.deskclock"},
+            {"com.android.calculator2","com.google.android.calculator","com.android.calculator"},
+            {"com.android.documentsui","com.google.android.documentsui"},
+            {"org.lineageos.eleven","com.android.music"},
+            {"org.lineageos.recorder","com.android.soundrecorder"},
+            {"org.lineageos.audiofx"},
+            {"org.lineageos.etar"}
+        };
+        Set<String> used = new HashSet<>();
+        prefer(order.dock, preferredDock, found, used);
+        // Some GSIs omit the phone, SMS or browser apps. Fill these gaps with
+        // useful installed alternatives and keep Studio on the desktop.
+        if (order.dock.size() < HomeOrder.DOCK_LIMIT) {
+            for (int i : new int[]{2, 1, 7, 6, 5, 3}) {
+                if (order.dock.size() >= HomeOrder.DOCK_LIMIT) break;
+                prefer(order.dock, new String[][]{preferredHome[i]}, found, used);
+            }
+        }
+        prefer(order.home, preferredHome, found, used);
+        // No carrier or third-party shortcuts unless the user chooses one.
+        while (order.home.size() > columns*2) order.home.remove(order.home.size()-1);
+    }
+
+    private static void prefer(List<String> target, String[][] choices,
+            LinkedHashMap<String, Entry> found, Set<String> used) {
+        for (String[] row : choices) {
+            outer: for (String name : row) for (Entry e : found.values()) {
+                if (e.primary && e.component.getPackageName().equals(name) && used.add(name)) {
+                    target.add(e.key);
+                    break outer;
+                }
+            }
+        }
+    }
+
+    private volatile IconPalette palette;
+    boolean updatePalette(int style,boolean enabled) {
+        final int[] defaults={0xff3979ff,0xfffa6856,0xff009d86,0xff8861fc,0xff737f91};
+        int seed=defaults[style];
+        try {
+            String saved=android.provider.Settings.Secure.getString(context.getContentResolver(),"vos_accent");
+            if(saved!=null&&saved.matches("#[a-fA-F0-9]{6}"))seed=Color.parseColor(saved);
+        } catch(SecurityException ignored) {}
+        boolean night=context.getResources().getConfiguration().isNightModeActive();
+        IconPalette prev=palette;
+        if(enabled?(prev!=null&&prev.seed==seed&&prev.night==night):prev==null)return false;
+        palette=enabled?new IconPalette(seed,night):null;
+        clearCache();
+        return true;
+    }
+    void clearCache() { icons.evictAll(); }
+    Bitmap cached(Entry entry) { return icons.get(entry.key); }
+
+    Bitmap loadIcon(Entry entry) {
+        IconPalette rendering=palette;
+        Bitmap cached = cached(entry);
+        if (cached != null) return cached;
+        Drawable icon;
+        try { icon = entry.info.getIcon(context.getResources().getDisplayMetrics().densityDpi); }
+        catch (RuntimeException gone) { return null; }
+        if (icon == null) return null;
+        Bitmap image = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(image);
+        Path mask = new Path();
+        float r = size*.275f;
+        mask.addRoundRect(0,0,size,size,r,r,Path.Direction.CW);
+        canvas.save();
+        canvas.clipPath(mask);
+        // Adaptive layers use a 108 dp canvas with a 72 dp visible centre.
+        if (icon instanceof AdaptiveIconDrawable) {
+            AdaptiveIconDrawable adaptive = (AdaptiveIconDrawable) icon;
+            int extra = size/4;
+            drawLayer(adaptive.getBackground(),canvas,-extra,size+extra);
+            drawLayer(adaptive.getForeground(),canvas,-extra,size+extra);
+        } else {
+            canvas.drawColor(Color.WHITE);
+            drawLayer(icon,canvas,size/10,size-size/10);
+        }
+        canvas.restore();
+        if(rendering!=null)rendering.render(icon,image);
+        Paint edge = new Paint(Paint.ANTI_ALIAS_FLAG);
+        edge.setStyle(Paint.Style.STROKE);
+        edge.setStrokeWidth(Math.max(1f, size/75f));
+        edge.setColor(0x35ffffff);
+        canvas.drawPath(mask,edge);
+        if (!entry.primary) {
+            Drawable badged = context.getPackageManager().getUserBadgedIcon(
+                    new BitmapDrawable(context.getResources(),image),entry.info.getUser());
+            Bitmap output = Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888);
+            drawLayer(badged,new Canvas(output),0,size);
+            image = output;
+        }
+        if(rendering!=palette)return loadIcon(entry);
+        icons.put(entry.key, image);
+        return image;
+    }
+
+    private static void drawLayer(Drawable d, Canvas canvas, int start, int end) {
+        if (d == null) return;
+        d.setBounds(start,start,end,end);
+        d.draw(canvas);
+    }
+}

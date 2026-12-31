@@ -1,0 +1,224 @@
+package org.vos.glass;
+
+import android.graphics.*;
+import android.animation.ValueAnimator;
+import android.graphics.drawable.Drawable;
+import android.os.SystemClock;
+import android.view.*;
+import android.util.Log;
+import java.util.WeakHashMap;
+
+/** One optical field per window. Light is evaluated in window coordinates, including in scrollable views. */
+public final class SoftGlass extends Drawable {
+    public static final class Scene {
+        final WeakHashMap<SoftGlass,Boolean> surfaces=new WeakHashMap<>();
+        Bitmap ambient;
+        float amount, px=-9999, py=-9999, lx=-9999, ly=-9999;
+        long began,ended;
+        float originX,originY;
+        boolean down,enabled=true;
+        /** Solid mode skips light tracking, bitmap sampling and shader construction. */
+        public void solid(){
+            enabled=false;began=ended=0;down=false;
+            px=py=lx=ly=-9999;ambient=null;
+            for(SoftGlass g:surfaces.keySet()){
+                g.paint.setShader(null);g.shader=null;g.input=null;g.lit=false;g.invalidateSelf();
+            }
+        }
+        public void set(Bitmap colors,int intensity){
+            enabled=true;ambient=colors;
+            amount=Math.max(0,Math.min(1,intensity*.01f));
+            for(SoftGlass g:surfaces.keySet()){g.input=null;g.invalidateSelf();}
+        }
+        public void moved(){
+            for(SoftGlass g:surfaces.keySet())g.invalidateSelf();
+        }
+        public void touch(MotionEvent e){
+            if(!enabled||!ValueAnimator.areAnimatorsEnabled())return;
+            int a=e.getActionMasked();
+            if(a==MotionEvent.ACTION_DOWN){
+                began=SystemClock.uptimeMillis();down=true;originX=lx=e.getX();originY=ly=e.getY();
+            }else if(!down)return;
+            px=e.getX();py=e.getY();
+            lx+=.33f*(px-lx);ly+=.33f*(py-ly);
+            if(a==MotionEvent.ACTION_UP||a==MotionEvent.ACTION_CANCEL){
+                ended=SystemClock.uptimeMillis();down=false;
+            }
+            for(SoftGlass g:surfaces.keySet()){
+                if(g.near()||g.lit)g.invalidateSelf();
+            }
+        }
+        /** Blend adjacent pixels repeatedly with a separable binomial filter. */
+        public static Bitmap diffuse(Bitmap b,int passes){
+            int w=b.getWidth(),h=b.getHeight();
+            int[] p=new int[w*h],q=new int[w*h];b.getPixels(p,0,w,0,0,w,h);
+            for(int i=0;i<2*passes;i++){
+                int stride=(i&1)==0?1:w;
+                for(int k=0;k<p.length;k++){
+                    boolean first=stride==1?k%w==0:k<w,last=stride==1?k%w==w-1:k>=p.length-w;
+                    int l=first?p[k]:p[k-stride],r=last?p[k]:p[k+stride],m=p[k];
+                    int rb=((l&0xff00ff)+(r&0xff00ff)+2*(m&0xff00ff)+0x20002)>>>2;
+                    int green=((l&0xff00)+(r&0xff00)+2*(m&0xff00)+0x200)>>>2;
+                    q[k]=0xff000000|(rb&0xff00ff)|(green&0xff00);
+                }
+                int[] t=p;p=q;q=t;
+            }
+            return Bitmap.createBitmap(p,w,h,Bitmap.Config.ARGB_8888);
+        }
+    }
+
+    // AGSL. Signed distance to the curved rim drives refraction, diffuse bevel and directional reflections.
+    // The local luminance sets attenuation, preserving the contrast of white icons on changing wallpapers.
+    private static final String AGSL=
+        "uniform shader field; uniform float2 size; uniform float radius; uniform float scale;\n"+
+        "uniform float strength; uniform float2 finger; uniform float2 tail; uniform float glow;\n"+
+        "uniform float2 origin; uniform float wave; uniform float3 tint; uniform float selectedMix; uniform float tintPower;\n"+
+        "float gauss(float x){return exp(-x*x);}\n"+
+        "half4 main(float2 p){\n"+
+        " float2 v=p-0.5*size; float2 q=abs(v)-0.5*size+float2(radius);\n"+
+        " float2 outside=max(q,float2(0)); float len=length(outside);\n"+
+        " float d=max(0.0,radius-len-min(0.0,max(q.x,q.y)));\n"+
+        " float2 n=sign(v)*(len>0.001?outside/len:(q.x>q.y?float2(1,0):float2(0,1)));\n"+
+        " float bevel=min(14.0*scale,radius*0.57);\n"+
+        " float edge=1.0-smoothstep(0.0,bevel,d);\n"+
+        " float2 delta=(p-finger)/scale; float dist=length(delta);\n"+
+        " float hover=glow*(gauss(dist/40.0)+0.48*gauss(length(p-tail)/(52.0*scale)));\n"+
+        " float2 radial=(p-origin)/scale; float ring=length(radial);\n"+
+        " float ripple=gauss((ring-wave*124.0)/10.0)*(1.0-wave);\n"+
+        " float2 drift=(finger-tail)/scale;\n"+
+        " float sinA=0.965*edge;\n"+
+        " float cosA=sqrt(max(0.0,1.0-sinA*sinA));\n"+
+        " float sinB=sinA/1.49; float cosB=sqrt(1.0-sinB*sinB);\n"+
+        " float slope=(sinA*cosB-cosA*sinB)/(cosA*cosB+sinA*sinB);\n"+
+        " float2 bend=n*bevel*slope*(1.65+0.80*hover);\n"+
+        " float2 wake=radial/(ring+1.0)*ripple*14.0+hover*(0.23*delta+drift*9.0/(length(drift)+6.0));\n"+
+        " float2 at=p-strength*(0.074*v+bend+wake*scale);\n"+
+        " float2 shift=n*edge*scale*(1.52+hover)*strength;\n"+
+        " float3 sampleColor=float3(field.eval(at-shift).r,field.eval(at).g,field.eval(at+shift).b);\n"+
+        " float3 reflection=field.eval(p+n*scale*(6.0+edge*8.0)).rgb;\n"+
+        " sampleColor=mix(sampleColor,reflection,edge*edge*0.27*strength);\n"+
+        " float y=dot(sampleColor,float3(0.2126,0.7152,0.0722));\n"+
+        " float3 dyed=mix(float3(y),sampleColor,1.15);\n"+
+        " float3 surface=dyed*(0.92-0.44*smoothstep(0.23,1.0,y));\n"+
+        " surface+=float3(0.081,0.090,0.104)+0.084*(1.0-y);\n"+
+        " surface=mix(float3(0.19,0.22,0.30),surface,0.10+0.90*strength);\n"+
+        " surface=mix(surface,tint,tintPower);\n"+
+        " float2 light=normalize(float2(-0.67,-0.75)+glow*0.84*(finger-p)/(length(finger-p)+1.0));\n"+
+        " float cosine=dot(n,light);\n"+
+        " float shine=pow(abs(cosine),9.0);\n"+
+        " float border=1.0-smoothstep(0.0,1.12*scale,d);\n"+
+        " float fresnel=pow(1.0-cosA,3.0);\n"+
+        " float lower=smoothstep(-0.12,0.54,v.y/size.y);\n"+
+        " float haze=0.105*lower+0.069*edge+0.065*gauss(d/(3.8*scale));\n"+
+        " float focus=0.078*edge*max(0.0,-cosine)*lower+0.04*shine*edge;\n"+
+        " float catching=border*(0.19+0.47*shine+0.24*max(cosine,0.0))+fresnel*0.35;\n"+
+        " float response=0.31*hover+0.135*ripple+0.32*hover*edge;\n"+
+        " float3 c=mix(surface,float3(1),clamp((catching+focus+haze+response)*(0.28+0.72*strength),0.0,0.96));\n"+
+        " float porcelain=1.0-0.015*edge-0.141*min(1.0,hover)-0.073*ripple;\n"+
+        " c=mix(c,float3(0.996,0.996,1.0),selectedMix*porcelain);\n"+
+        " return half4(clamp(c,0.0,1.0),1.0);\n"+
+        "}";
+    private static boolean supported=true;
+    final Scene scene;
+    final View host;
+    final int[] loc=new int[2];
+    final float density,r;
+    final RectF rect=new RectF();
+    final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
+    final Matrix transform=new Matrix();
+    RuntimeShader shader;
+    BitmapShader input;
+    boolean lit;
+    int alpha=255;
+    final int tint;
+    private float whiteLevel;
+    private android.animation.ValueAnimator transition;
+    public void animateSelection(boolean from){
+        if(!scene.enabled)return;
+        float to=tint==0xfffcfcff?1f:0f;
+        if((from?1f:0f)==to)return;
+        whiteLevel=from?1f:0f;
+        transition=android.animation.ValueAnimator.ofFloat(whiteLevel,to);
+        transition.setDuration(305);
+        transition.setInterpolator(new android.view.animation.PathInterpolator(.16f,.74f,.25f,1));
+        transition.addUpdateListener(a->{whiteLevel=(Float)a.getAnimatedValue();invalidateSelf();});
+        transition.start();
+    }
+    public SoftGlass(View v,Scene field,float radius,int color){
+        scene=field;host=v;r=radius;tint=color;whiteLevel=color==0xfffcfcff?1f:0f;density=v.getResources().getDisplayMetrics().density;
+        scene.surfaces.put(this,Boolean.TRUE);
+    }
+    private void prepare(){
+        if(shader==null&&supported)try{shader=new RuntimeShader(AGSL);}
+        catch(IllegalArgumentException ex){supported=false;Log.e("vOSGlass","Using canvas material",ex);}
+    }
+    boolean near(){
+        float x=scene.px-loc[0],y=scene.py-loc[1],s=110*density;
+        return x>=-s&&y>=-s&&x<=host.getWidth()+s&&y<=host.getHeight()+s;
+    }
+    @Override public void draw(Canvas c){
+        rect.set(getBounds());float w=rect.width(),h=rect.height();
+        if(w<1||h<1)return;
+        float radius=Math.min(r,Math.min(w,h)*.5f);
+        if(!scene.enabled){
+            int fill=host.getHeight()>density*190?0xff243148:0xff354662;
+            paint.setShader(null);paint.setStyle(Paint.Style.FILL);
+            paint.setColor(tint==0xfffcfcff?tint:fill);paint.setAlpha(alpha);
+            c.drawRoundRect(rect,radius,radius,paint);return;
+        }
+        prepare();
+        host.getLocationInWindow(loc);
+        float x=scene.px-loc[0],y=scene.py-loc[1];
+        long t=SystemClock.uptimeMillis();
+        float wave=scene.began==0?1:Math.min(1,(t-scene.began)/485f);
+        float response=scene.down?Math.min(1,(t-scene.began)/72f):Math.max(0,1-(t-scene.ended)/465f);
+        float light=near()?(scene.down?response:response*response):0;
+        lit=light>0;
+        boolean selectedMix=tint==0xfffcfcff;
+        if(shader!=null&&c.isHardwareAccelerated()&&scene.ambient!=null&&radius>0){
+            Bitmap b=scene.ambient;
+            if(input==null){
+                input=new BitmapShader(b,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP);
+                input.setFilterMode(BitmapShader.FILTER_MODE_LINEAR);
+            }
+            View root=host.getRootView();
+            float rw=root.getWidth(),rh=root.getHeight();
+            float s=Math.max(rw/b.getWidth(),rh/b.getHeight());
+            transform.setScale(s,s);
+            transform.postTranslate((rw-s*b.getWidth())*.5f-loc[0],(rh-s*b.getHeight())*.5f-loc[1]);
+            input.setLocalMatrix(transform);
+            shader.setInputShader("field",input);
+            shader.setFloatUniform("size",w,h);
+            shader.setFloatUniform("radius",radius);
+            shader.setFloatUniform("scale",density);
+            shader.setFloatUniform("strength",scene.amount);
+            shader.setFloatUniform("finger",x,y);
+            shader.setFloatUniform("tail",scene.lx-loc[0],scene.ly-loc[1]);
+            shader.setFloatUniform("glow",light);
+            shader.setFloatUniform("origin",scene.originX-loc[0],scene.originY-loc[1]);
+            shader.setFloatUniform("wave",wave);
+            shader.setFloatUniform("selectedMix",whiteLevel);
+            shader.setFloatUniform("tint",Color.red(tint)/255f,Color.green(tint)/255f,Color.blue(tint)/255f);
+            shader.setFloatUniform("tintPower",selectedMix?0f:Color.alpha(tint)/255f);
+            paint.setShader(shader);paint.setAlpha(alpha);c.drawRoundRect(rect,radius,radius,paint);
+        }else{
+            paint.setShader(null);paint.setColor(selectedMix?tint:Color.argb(174-(int)(127*scene.amount),58,78,111));
+            c.drawRoundRect(rect,radius,radius,paint);
+            if(!selectedMix){
+                paint.setShader(new LinearGradient(0,0,w*.3f,h,0x55ffffff,0x0affffff,Shader.TileMode.CLAMP));
+                paint.setAlpha(255);c.drawRoundRect(rect,radius,radius,paint);
+                if(light>0){
+                    paint.setShader(new RadialGradient(x,y,65*density,0x8affffff,0,Shader.TileMode.CLAMP));
+                    paint.setAlpha((int)(255*light));c.drawRoundRect(rect,radius,radius,paint);
+                }
+                paint.setShader(null);paint.setColor(0x73ffffff);paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(density);c.drawRoundRect(rect,radius,radius,paint);paint.setStyle(Paint.Style.FILL);
+            }
+        }
+        if((near()&&((scene.down&&wave<1)||(!scene.down&&lit)))||wave<1&&Math.abs(scene.originX-loc[0]-w/2)<w/2+135*density&&Math.abs(scene.originY-loc[1]-h/2)<h/2+135*density)host.postInvalidateOnAnimation();
+    }
+    public void setAlpha(int a){alpha=a;invalidateSelf();}
+    public int getAlpha(){return alpha;}
+    public void setColorFilter(ColorFilter f){paint.setColorFilter(f);invalidateSelf();}
+    public int getOpacity(){return PixelFormat.TRANSLUCENT;}
+}

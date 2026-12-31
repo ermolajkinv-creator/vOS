@@ -138,7 +138,7 @@ final class VtsStore {
     private void collection(){
         LinearLayout row=null;
         int n=0;
-        for(String file:new String[]{"neon.vts","paper.vts","arcade.vts","silk.vts","frost.vts","expressive.vts","dots.vts","aurora.vts","twilight.vts","lagoon.vts","dusk.vts","matcha.vts","apricot.vts"}){
+        for(String file:new String[]{"height.vts","pearl.vts","horizon.vts","aurora.vts","neon.vts","paper.vts","arcade.vts","silk.vts","frost.vts","expressive.vts","dots.vts","twilight.vts","lagoon.vts","dusk.vts","matcha.vts","apricot.vts"}){
             VtsTheme theme;
             try(InputStream input=ui.getAssets().open(file)){theme=VtsTheme.parse(input);}
             catch(IOException unavailable){continue;}

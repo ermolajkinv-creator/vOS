@@ -8,6 +8,16 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def verify_clock():
+    asset = 'assets/VosClock.ttf'
+    font = (ROOT / 'src/Common' / asset).read_bytes()
+    for package in ('Home', 'Studio'):
+        with zipfile.ZipFile(ROOT / f'work/vOS{package}.apk') as apk:
+            if apk.read(asset) != font:
+                raise ValueError(f'Clock typeface mismatch in {package}')
+    print('Home and Studio contain the same vOS Clock font as the product')
+
+
 def verify_catalog():
     wallpapers = {p.name: p for p in (ROOT / 'src/Studio/res/drawable-nodpi').glob('wall*.jpg')}
     examples = {p.name: p for p in (ROOT / 'themes').glob('*.vts')}
@@ -63,5 +73,6 @@ def verify_boot():
 
 
 if __name__ == '__main__':
+    verify_clock()
     verify_catalog()
     verify_boot()

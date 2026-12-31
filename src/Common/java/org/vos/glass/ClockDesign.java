@@ -10,14 +10,16 @@ public final class ClockDesign {
     public int lockWidth=100, rounded=1, italic, lockColor=-1;
     public void preset(int index){
         layout=index;
-        int[][] shapes={{66,18,0,500},{79,56,1,400},{83,30,1,800},{54,62,0,500},{72,19,2,400},{58,57,4,700}};
+        int[][] shapes={{78,23,0,500},{82,73,1,360},{86,34,1,740},{47,75,0,500},{72,19,2,400},{58,57,4,700}};
         int[] shape=shapes[index];
         width=shape[0];height=shape[1];family=shape[2];weight=shape[3];x=50;
     }
     public static ClockDesign defaults(int mode){
         ClockDesign d=new ClockDesign();
         d.preset(mode==1?5:0);
-        if(mode==0)d.effect=2;
+        if(mode==0){
+            d.preset(1);d.effect=2;d.y=8;d.lockWidth=83;
+        }
         if(mode==1){d.color=0xffffe5b3;d.minuteColor=0xffd5cdff;d.lockColor=0xffffdbab;d.lockWidth=77;}
         if(mode==2){d.family=5;d.width=78;d.height=21;d.x=4;d.color=-1;d.minuteColor=0xffff5449;d.rounded=0;d.lockWidth=65;}
         switch(mode){

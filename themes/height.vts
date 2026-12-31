@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "name": "Высота",
+  "accent": "#397CFF",
+  "wallpaper": 5,
+  "glass": 84,
+  "columns": 4,
+  "clock": 1,
+  "weight": 400,
+  "themedIcons": true,
+  "glassEnabled": true,
+  "dial": "1,1,2,100,360,82,73,50,8,FFFFFF,FFFFFF,35,0,0,E6F9FF"
+}

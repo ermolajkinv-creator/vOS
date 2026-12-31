@@ -3,7 +3,7 @@ from subprocess import run
 from tempfile import TemporaryDirectory
 
 home = Path(__file__).resolve().parents[1]
-cases = ["HomeOrder", "IconStyle"]
+cases = ["HomeOrder", "IconStyle", "WidgetModel"]
 with TemporaryDirectory(dir=home / "tests") as out:
     sources = [f"java/org/vos/home/{name}.java" for name in cases]
     tests = [f"tests/{name}Test.java" for name in cases]

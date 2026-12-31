@@ -14,6 +14,7 @@ mkdir -p "$obj"
 rm -rf "$obj/classes" "$obj/gen" "$obj/classes.dex"
 mkdir "$obj/classes" "$obj/gen"
 resources=()
+if test -d "$src/java"; then resources+=(-A "$PWD/src/Common/assets"); fi
 if [ "$app" = Studio ]; then
  mkdir -p "$obj/assets"
  cp themes/*.vts "$obj/assets/"

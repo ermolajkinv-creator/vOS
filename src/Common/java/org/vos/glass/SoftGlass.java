@@ -19,13 +19,18 @@ public final class SoftGlass extends Drawable {
         boolean down,enabled=true,frosted;
         int appearance,accent;
         public void style(int mode,int seed){
+            boolean changeOptics=(appearance==Looks.GLASS)!=(mode==Looks.GLASS);
             appearance=mode;accent=seed;
             if(!Looks.glass(mode))solid();
+            else if(changeOptics&&!frosted)resetMaterial();
         }
         /** Switch materials without discarding the wallpaper or the current selection. */
         public void frosted(boolean enabled){
             if(frosted==enabled)return;
             frosted=enabled;
+            resetMaterial();
+        }
+        private void resetMaterial(){
             for(SoftGlass g:surfaces.keySet()){
                 g.paint.setShader(null);g.shader=null;g.invalidateSelf();
             }
@@ -82,7 +87,7 @@ public final class SoftGlass extends Drawable {
 
     // AGSL. Signed distance to the curved rim drives refraction, diffuse bevel and directional reflections.
     // The local luminance sets attenuation, preserving the contrast of white icons on changing wallpapers.
-    private static final String AGSL=
+    private static final String OPTICS=
         "uniform shader field; uniform float2 size; uniform float radius; uniform float scale;\n"+
         "uniform float strength; uniform float2 finger; uniform float2 tail; uniform float glow;\n"+
         "uniform float2 origin; uniform float wave; uniform float3 tint; uniform float selectedMix; uniform float tintPower;\n"+
@@ -102,7 +107,48 @@ public final class SoftGlass extends Drawable {
         " float sinA=0.965*edge;\n"+
         " float cosA=sqrt(max(0.0,1.0-sinA*sinA));\n"+
         " float sinB=sinA/1.49; float cosB=sqrt(1.0-sinB*sinB);\n"+
-        " float slope=(sinA*cosB-cosA*sinB)/(cosA*cosB+sinA*sinB);\n"+
+        " float slope=(sinA*cosB-cosA*sinB)/(cosA*cosB+sinA*sinB);\n";
+    // Scale the optical depth with the shorter side. A small round switch
+    // should not pinch the image as strongly as a large sheet.
+    private static final String LENS_AGSL=OPTICS+
+        " float depth=min(bevel,0.164*min(size.x,size.y));\n"+
+        " float2 bend=n*depth*slope*(1.09+0.29*hover);\n"+
+        " float2 wake=radial/(ring+1.0)*ripple*8.0+hover*(0.14*delta+drift*5.0/(length(drift)+6.0));\n"+
+        " float2 at=p-strength*(0.052*v/(1.0+length(v)/(88.0*scale))+bend+wake*scale);\n"+
+        " float3 wall=field.eval(at).rgb;\n"+
+        " float3 beyond=field.eval(p+n*(3.0*scale+0.68*depth)).rgb;\n"+
+        " float3 sky=field.eval(p+float2(-10.0,-13.0)*scale).rgb;\n"+
+        " float3 weights=float3(0.2126,0.7152,0.0722);\n"+
+        " float ambient=dot(sky,weights);\n"+
+        " wall=mix(wall,beyond,edge*edge*0.19*strength);\n"+
+        " float y=dot(wall,weights);\n"+
+        " float3 dyed=mix(float3(y),wall,1.12);\n"+
+        " float3 base=dyed*(0.92-0.60*smoothstep(0.21,0.92,y))+float3(0.076,0.090,0.115);\n"+
+        " base=mix(float3(0.185,0.218,0.277),base,0.10+0.90*strength);\n"+
+        " base=mix(base,tint,tintPower);\n"+
+        " float2 light=normalize(float2(-0.57,-0.82)+glow*0.63*(finger-p)/(length(finger-p)+1.0));\n"+
+        " float facing=dot(n,light);float f2=facing*facing;\n"+
+        " float shine=f2*f2*f2*(0.68+0.32*facing);\n"+
+        " float lift=clamp(0.50+dot(v/size,light),0.0,1.0);\n"+
+        " float response=0.105*hover+0.063*ripple;\n"+
+        " float energy=0.37+0.63*strength;\n"+
+        " float3 body=mix(base,float3(0.94,0.97,1.0),energy*(0.046*lift*lift+response));\n"+
+        // Bound interior brightness before adding the thin edge. This keeps white
+        // text legible over saturated green and pale wallpapers alike.
+        " float ceiling=0.413+0.034*min(1.0,hover);\n"+
+        " body*=ceiling*inversesqrt(max(ceiling*ceiling,dot(body*body,weights)));\n"+
+        " float rim=1.0-smoothstep(0.10*scale,1.32*scale,d);\n"+
+        " float inset=gauss((d-2.0*scale)/(1.46*scale));\n"+
+        " body*=1.0-inset*(0.095-0.053*shine)*energy;\n"+
+        " float glint=rim*(0.22+0.38*shine+0.089*facing);\n"+
+        " glint+=edge*(0.039+0.071*shine+0.074*hover)+0.085*edge*edge*(1.0-cosA);\n"+
+        " float3 sheen=mix(float3(0.96,0.985,1.0),sky,0.14);\n"+
+        " float3 c=mix(body,sheen,min(0.69,glint*energy*(1.04-0.29*ambient)));\n"+
+        " float porcelain=0.991-strength*(0.108+0.042*edge+0.084*min(1.0,hover)+0.05*ripple);\n"+
+        " c=mix(c,float3(0.995,0.997,1.0),selectedMix*porcelain);\n"+
+        " return half4(clamp(c,0.0,1.0),1.0);\n"+
+        "}";
+    private static final String AGSL=OPTICS+
         " float2 bend=n*bevel*slope*(1.65+0.80*hover);\n"+
         " float2 wake=radial/(ring+1.0)*ripple*14.0+hover*(0.23*delta+drift*9.0/(length(drift)+6.0));\n"+
         " float2 at=p-strength*(0.074*v+bend+wake*scale);\n"+
@@ -163,7 +209,7 @@ public final class SoftGlass extends Drawable {
         " coat+=grain*(0.039-0.018*selectedMix);\n"+
         " return half4(clamp(coat,0.0,1.0),1.0);\n"+
         "}";
-    private static boolean supported=true,frostSupported=true;
+    private static boolean supported=true,frostSupported=true,lensSupported=true;
     final Scene scene;
     final View host;
     final int[] loc=new int[2];
@@ -194,7 +240,14 @@ public final class SoftGlass extends Drawable {
         scene.surfaces.put(this,Boolean.TRUE);
     }
     private void prepare(){
-        if(shader!=null||!(scene.frosted?frostSupported:supported))return;
+        if(shader!=null)return;
+        if(scene.appearance==Looks.GLASS&&!scene.frosted&&lensSupported){
+            try{shader=new RuntimeShader(LENS_AGSL);return;}
+            catch(IllegalArgumentException ex){
+                lensSupported=false;Log.w("vOSGlass","Using standard refraction",ex);
+            }
+        }
+        if(!(scene.frosted?frostSupported:supported))return;
         try{shader=new RuntimeShader(scene.frosted?FROST_AGSL:AGSL);}
         catch(IllegalArgumentException ex){
             if(scene.frosted)frostSupported=false;else supported=false;

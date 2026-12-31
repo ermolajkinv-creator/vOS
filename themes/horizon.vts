@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "name": "Горизонт",
+  "accent": "#FC9573",
+  "wallpaper": 9,
+  "glass": 84,
+  "columns": 4,
+  "clock": 0,
+  "weight": 450,
+  "themedIcons": true,
+  "glassEnabled": true,
+  "dial": "0,0,0,100,490,82,24,50,17,FFECD6,FFECD6,85,1,0,FFEBD3"
+}

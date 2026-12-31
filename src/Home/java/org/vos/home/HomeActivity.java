@@ -56,6 +56,7 @@ public final class HomeActivity extends Activity {
     private TextView find, empty, cancel;
     private ImageView controls;
     private ClockFace dial;
+    private WidgetStack stack;
     private ClockDesign design=ClockDesign.defaults(0);
     private String recipe;
     private int appearance,accent;
@@ -218,6 +219,11 @@ public final class HomeActivity extends Activity {
         light.style(appearance,accent);light.frosted(frosted);
         if(glassEnabled)light.set(lens,strength);else light.solid();
         dial.configure(design,glassEnabled?lens:null,glassEnabled);
+        if (stack!=null && stack.getVisibility()==View.VISIBLE) {
+            int radius=appearance==5?13:appearance==2?20:appearance==1?34:27;
+            stack.style(appearance,accent,radius);
+            glass(stack.surface,radius,false);
+        }
         if(prefs.getBoolean("dockGlass",false))glass(dock, compact ? 25 : 31, false);
         else dock.setBackground(null);
         glass(find, 19, false);
@@ -259,6 +265,7 @@ public final class HomeActivity extends Activity {
         // layers underneath it. No launch delay or screenshot is required.
         if (returning && !open) {
             motion.enter(header, -7, .989f, 340);
+            motion.enter(stack, 6, .978f, 360);
             motion.enter(pins, 10, .971f, 365);
             motion.enter(find, 14, .936f, 390);
             motion.enter(dock, 19, .955f, 420);
@@ -363,6 +370,7 @@ public final class HomeActivity extends Activity {
         header.setPadding(dp(8),dp(39),dp(8),dp(16));
         LinearLayout timeBox = clockBox = row(false);
         dial=new ClockFace(this);
+        dial.anchorToWindow();
         dial.setOnClickListener(v -> launch(new Intent(AlarmClock.ACTION_SHOW_ALARMS)));
         dial.setOnLongClickListener(v->{editClock();return true;});
         TextClock date = calendar = new TextClock(this);
@@ -385,8 +393,13 @@ public final class HomeActivity extends Activity {
         controls.setContentDescription(getString(R.string.center));
         controls.setOnClickListener(v -> center());
         header.addView(controls,dp(50),dp(50));
-        alignClock();
         middle.addView(header,MATCH,WRAP);
+        stack=new WidgetStack(this,prefs);
+        stack.setVisibility(prefs.getBoolean("widgetStack",false)?View.VISIBLE:View.GONE);
+        stack.setOnClickListener(v -> openWidget());
+        stack.setOnLongClickListener(this::customize);
+        middle.addView(stack,lp(MATCH,dp(103),0));
+        alignClock();
         middle.addView(new Space(this),lp(MATCH,0,1));
         pins = row(false);
         middle.addView(pins,MATCH,WRAP);
@@ -408,6 +421,32 @@ public final class HomeActivity extends Activity {
         home.addView(dock,MATCH,WRAP);
     }
 
+    private void openWidget() {
+        Intent primary, fallback;
+        switch (stack.page()) {
+            case WidgetModel.WEEK:
+                primary = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(
+                        "content://com.android.calendar/time/"+System.currentTimeMillis()));
+                fallback = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR);
+                break;
+            case WidgetModel.POWER:
+                primary = new Intent("android.intent.action.POWER_USAGE_SUMMARY");
+                fallback = new Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS);
+                break;
+            default:
+                primary = new Intent(AlarmClock.ACTION_SHOW_ALARMS);
+                fallback = new Intent(AlarmClock.ACTION_SHOW_ALARMS);
+                for (Apps.Entry app : installed.values()) {
+                    if (app.primary && app.component.getPackageName().endsWith(".deskclock")) {
+                        fallback = Intent.makeMainActivity(app.component);
+                        break;
+                    }
+                }
+        }
+        try { startActivity(primary); }
+        catch (ActivityNotFoundException | SecurityException unavailable) { launch(fallback); }
+    }
+
     private void editClock(){
         launch(new Intent().setClassName(STUDIO,STUDIO+".StudioActivity").putExtra("org.vos.editClock",true));
     }
@@ -415,16 +454,32 @@ public final class HomeActivity extends Activity {
         int usable=Math.min(dp(520),width>0?width-2*side-dp(28):getResources().getDisplayMetrics().widthPixels-dp(28));
         int dw=usable*design.width/100;
         int dh=Math.max(dp(30),usable*design.height/100);
+        int reserved=0;
+        if (stack!=null && stack.getVisibility()==View.VISIBLE) {
+            float density=getResources().getDisplayMetrics().density;
+            int room=Math.max(0,height-top-bottom);
+            int card=WidgetModel.height(Math.round(room/density),Math.round(dh/density));
+            LinearLayout.LayoutParams slot=lp(MATCH,dp(card),0);
+            slot.setMargins(dp(6),dp(compact || !prefs.getBoolean("clock",true)?9:0),dp(6),dp(13));
+            stack.setLayoutParams(slot);
+            reserved=slot.height+slot.topMargin+slot.bottomMargin;
+            // Keep space for the dock, search and two normal rows. Further
+            // rows scroll naturally in the original vertical container.
+            if (room>0) dh=Math.min(dh,Math.max(dp(54),room-reserved-dp(398)));
+        }
         int px=prefs.contains("centerClock")&&recipe==null?(prefs.getBoolean("centerClock",true)?50:0):design.x;
         int left=Math.max(0,usable-dw)*px/100;
         int rest=Math.max(0,usable-dw-left);
-        int space=Math.max(dp(26),Math.min(usable, height-top-bottom-dh-dp(365)));
-        header.setPadding(0,dp(7)+space*design.y/100,0,dp(16));
+        int space=Math.max(dp(26),Math.min(usable, height-top-bottom-dh-reserved-dp(365)));
+        int inset=appearance==0?Math.min(dp(30),space/4):0;
+        header.setPadding(0,dp(7)+inset+(space-inset)*design.y/100,0,dp(16));
         clockBox.setGravity(Gravity.START);
         clockBox.setPadding(left,0,rest,0);
         dial.setLayoutParams(lp(MATCH,dh,0));
         calendar.setGravity(Gravity.CENTER_HORIZONTAL);
-        calendar.setTextSize(usable*design.width/100<dp(180)?12:16);
+        calendar.setLetterSpacing(appearance==0?.014f:0);
+        calendar.setAutoSizeTextTypeUniformWithConfiguration(9,appearance==0?18:16,1,
+                android.util.TypedValue.COMPLEX_UNIT_SP);
         calendar.setTypeface(appearance==2||appearance==5?Typeface.MONOSPACE:Typeface.DEFAULT);
         calendar.setTextColor(design.color);
         calendar.setPadding(0,0,0,dp(6));
@@ -465,7 +520,36 @@ public final class HomeActivity extends Activity {
 
     private final class DesktopGrid extends ViewGroup {
         private int line;
-        DesktopGrid() { super(HomeActivity.this); }
+        private final Paint halo=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final float radius=dp(126);
+        private float lightX,lightY;
+        private boolean lit;
+        DesktopGrid() {
+            super(HomeActivity.this);
+            setWillNotDraw(false);
+            halo.setShader(new RadialGradient(0,0,radius,
+                    new int[]{0x43ffffff,(accent&0xffffff)|0x37000000,accent&0xffffff},
+                    new float[]{0,.42f,1},Shader.TileMode.CLAMP));
+        }
+        void illuminate(View child,DragEvent e) {
+            if (e.getAction()==DragEvent.ACTION_DRAG_LOCATION ||
+                    e.getAction()==DragEvent.ACTION_DRAG_ENTERED) {
+                lightX=child.getLeft()+e.getX();
+                lightY=child.getTop()+e.getY();
+                lit=true;
+                invalidate();
+            } else if (lit && e.getAction()!=DragEvent.ACTION_DRAG_STARTED) {
+                lit=false;
+                invalidate();
+            }
+        }
+        @Override protected void onDraw(Canvas c) {
+            if (!lit) return;
+            c.save();
+            c.translate(lightX,lightY);
+            c.drawCircle(0,0,radius,halo);
+            c.restore();
+        }
         @Override protected void onMeasure(int widthSpec, int heightSpec) {
             int w = MeasureSpec.getSize(widthSpec), lines = 0;
             line = iconSize(columns,false) + dp(compact ? 8 : 14);
@@ -520,6 +604,7 @@ public final class HomeActivity extends Activity {
         cell.setOnDragListener((v,event) -> {
             if (!(event.getLocalState() instanceof Cell)) return false;
             Cell source = (Cell)event.getLocalState();
+            if (v.getParent() instanceof DesktopGrid) ((DesktopGrid)v.getParent()).illuminate(v,event);
             switch (event.getAction()) {
                 case DragEvent.ACTION_DRAG_ENTERED:
                     HomeMotion.scale(v, .86f);
@@ -1121,7 +1206,8 @@ public final class HomeActivity extends Activity {
             fromBottom = !scroll.canScrollVertically(1);
         }
         if (consumed) return true;
-        if (e.getPointerCount()>1 || dragging || e.getEventTime()-e.getDownTime()>420) swipe = false;
+        if (e.getPointerCount()>1 || dragging || stack.swiping() ||
+                e.getEventTime()-e.getDownTime()>420) swipe = false;
         if (swipe && action == MotionEvent.ACTION_MOVE) {
             float dy = e.getY()-downY;
             if (Math.abs(dy) > dp(46) && Math.abs(dy) > Math.abs(e.getX()-downX)*1.5f &&
@@ -1504,6 +1590,26 @@ public final class HomeActivity extends Activity {
         hint.setTextColor(0xceffffff);
         hint.setPadding(dp(12),0,dp(12),dp(10));
         menu.addView(hint,MATCH,WRAP);
+        Switch widgets=new Switch(this);
+        widgets.setText(R.string.widget_stack);
+        widgets.setTextColor(Color.WHITE);
+        widgets.setTextSize(16);
+        widgets.setMinHeight(dp(50));
+        widgets.setPadding(dp(12),dp(8),dp(12),dp(8));
+        widgets.setSwitchPadding(dp(8));
+        widgets.setChecked(prefs.getBoolean("widgetStack",false));
+        widgets.setOnCheckedChangeListener((button,enabled) -> {
+            prefs.edit().putBoolean("widgetStack",enabled).apply();
+            sheet.dismiss();
+            stack.setVisibility(enabled?View.VISIBLE:View.GONE);
+            resize();
+            if (enabled) {
+                scroll.scrollTo(0,0);
+                motion.enter(stack,9,.926f,365);
+                message(R.string.widget_hint);
+            }
+        });
+        menu.addView(widgets,MATCH,WRAP);
         choice(menu,R.string.icon_style,() -> editIcons(icons));
         choice(menu,R.string.themes,() -> launch(new Intent().setClassName(STUDIO,STUDIO+".StudioActivity")));
         choice(menu,R.string.wallpaper,() -> launch(new Intent(Intent.ACTION_SET_WALLPAPER)));

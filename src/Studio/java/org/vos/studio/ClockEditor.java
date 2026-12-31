@@ -12,6 +12,7 @@ import android.widget.*;
 import java.util.ArrayList;
 import java.util.function.IntConsumer;
 import org.vos.glass.ClockDesign;
+import org.vos.glass.ClockFont;
 import org.vos.glass.ClockFace;
 
 /** A draft belongs to this editor until the user accepts it. */
@@ -27,7 +28,9 @@ final class ClockEditor {
     private final TextView[] targets=new TextView[2], tabs=new TextView[3];
     private final ClockFace face;
     private final TextClock lockTime,date;
-    private final View border;
+    private final FrameBorder border;
+    private final ClockHandles handles=new ClockHandles();
+    private SeekBar widthBar,heightBar;
     private final ArrayList<Runnable> updates=new ArrayList<>();
     private ClockDesign d;
     private int tab,lockSize,lockWeight;
@@ -87,7 +90,7 @@ final class ClockEditor {
         preview.setBackground(ui.shape(0xff172440,26));preview.setClipToOutline(true);
         stage.addView(preview,new FrameLayout.LayoutParams(1,1,Gravity.CENTER));
         stage.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
-            int h=Math.max(1,b-t-dp(24)),width=Math.min(r-l-dp(30),Math.round(h*.58f));
+            int h=Math.max(1,b-t-dp(24)),width=Math.min(r-l-dp(30),Math.round(h*.505f));
             preview.setLayoutParams(new FrameLayout.LayoutParams(width,h,Gravity.CENTER));
         });
         BitmapFactory.Options opts=new BitmapFactory.Options();opts.inSampleSize=4;
@@ -100,10 +103,9 @@ final class ClockEditor {
         preview.addView(lockTime,new FrameLayout.LayoutParams(-1,-2));
         date=new TextClock(ui);date.setGravity(Gravity.CENTER);
         date.setFormat12Hour("EEE, d MMMM");date.setFormat24Hour("EEE, d MMMM");
-        date.setTextColor(-1);date.setShadowLayer(2,0,1,0x990c172c);
+        date.setSingleLine(true);date.setTextColor(-1);date.setShadowLayer(2,0,1,0x990c172c);
         preview.addView(date,new FrameLayout.LayoutParams(-1,-2));
-        border=new View(ui);GradientDrawable line=ui.shape(Color.TRANSPARENT,11);
-        line.setStroke(dp(1.35f),0xe0ffffff);border.setBackground(line);preview.addView(border,1,1);
+        border=new FrameBorder();preview.addView(border,ui.match());
         View handle=new View(ui);handle.setBackground(ui.shape(0xd0ffffff,5));
         FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(dp(54),dp(3),Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
         lp.bottomMargin=dp(7);preview.addView(handle,lp);
@@ -153,27 +155,83 @@ final class ClockEditor {
         }else ui.toast("Часы сохранятся при применении темы");
         ui.dial=d;ui.clock=lockSize;ui.weight=lockWeight;ui.refresh();dialog.dismiss();
     }
-    static void lockStyle(TextClock time,ClockDesign d,int weight,int size){
+    static void lockStyle(TextView time,ClockDesign d,int weight,int size){
         int width=Math.min(size==0?120:151,d.lockWidth);
         time.setTextColor(d.lockColor);
-        time.setTypeface(Typeface.create(Typeface.DEFAULT,weight,d.italic==1));
-        time.setFontVariationSettings("'wght' "+weight+", 'wdth' "+width+
-            ", 'ROND' "+(d.rounded*100)+", 'slnt' "+(-10*d.italic));
-        time.setTextScaleX(.55f+width*.0045f);
+        time.setTypeface(ClockFont.get(time.getContext(),weight,width,d.rounded*100,d.italic));
+        time.setLetterSpacing(0);
+        time.setLineSpacing(0,.855f);
     }
-    private float fromX,fromY;
-    private int x,y,availableX,availableY;
+    private final class FrameBorder extends View {
+        final RectF rect=new RectF();
+        final Paint pen=new Paint(Paint.ANTI_ALIAS_FLAG);
+        FrameBorder(){super(ui);}
+        void frame(int left,int top,int width,int height){
+            rect.set(left,top,left+width,top+height);invalidate();
+        }
+        private void knob(Canvas c,float x,float y,int edge){
+            boolean active=handles.mode==edge||handles.mode==ClockHandles.PINCH;
+            int r=dp(active?5:4);
+            pen.setColor(0x70000000);c.drawCircle(x,y,r+dp(1),pen);
+            pen.setColor(Color.WHITE);c.drawCircle(x,y,r,pen);
+            pen.setColor(active?BLUE:0xff468cff);c.drawCircle(x,y,r*.58f,pen);
+        }
+        @Override protected void onDraw(Canvas c){
+            pen.setStyle(Paint.Style.STROKE);
+            pen.setColor(0x55000000);pen.setStrokeWidth(dp(2.2f));
+            c.drawRoundRect(rect,dp(11),dp(11),pen);
+            pen.setColor(0xeaffffff);pen.setStrokeWidth(dp(1.2f));
+            c.drawRoundRect(rect,dp(11),dp(11),pen);
+            if(lock)return;
+            pen.setStyle(Paint.Style.FILL);
+            knob(c,rect.left,rect.centerY(),ClockHandles.LEFT);
+            knob(c,rect.right,rect.centerY(),ClockHandles.RIGHT);
+            knob(c,rect.centerX(),rect.top,ClockHandles.TOP);
+            knob(c,rect.centerX(),rect.bottom,ClockHandles.BOTTOM);
+            if(handles.mode!=ClockHandles.MOVE){
+                String size=d.width+" × "+d.height;
+                pen.setTextSize(dp(11));pen.setTextAlign(Paint.Align.CENTER);
+                float half=pen.measureText(size)/2+dp(8);
+                float cx=Math.max(half,Math.min(getWidth()-half,rect.centerX()));
+                float cy=rect.bottom+dp(22);
+                if(cy>getHeight()-dp(14))cy=rect.top-dp(22);
+                pen.setColor(0xe01a2130);
+                c.drawRoundRect(cx-half,cy-dp(10),cx+half,cy+dp(10),dp(10),dp(10),pen);
+                pen.setColor(Color.WHITE);
+                c.drawText(size,cx,cy-(pen.ascent()+pen.descent())/2,pen);
+            }
+        }
+    }
+
     private boolean drag(View view,MotionEvent ev){
         if(lock)return false;
-        switch(ev.getActionMasked()){
-            case MotionEvent.ACTION_DOWN:
-                fromX=ev.getX();fromY=ev.getY();x=d.x;y=d.y;
-                border.setAlpha(.65f);break;
-            case MotionEvent.ACTION_MOVE:
-                d.x=ui.clamp(x+Math.round(100*(ev.getX()-fromX)/Math.max(1,availableX)),0,100);
-                d.y=ui.clamp(y+Math.round(100*(ev.getY()-fromY)/Math.max(1,availableY)),0,100);
-                position();break;
-            default:border.setAlpha(1);
+        int action=ev.getActionMasked();
+        if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){
+            handles.mode=ClockHandles.MOVE;border.invalidate();return true;
+        }
+        int skip=action==MotionEvent.ACTION_POINTER_UP?ev.getActionIndex():-1;
+        int a=skip==0?1:0,b=a+1;
+        if(b==skip)b++;
+        boolean pinch=b<ev.getPointerCount();
+        float px=ev.getX(a),py=ev.getY(a),span=0;
+        if(pinch){
+            span=(float)Math.hypot(ev.getX(b)-px,ev.getY(b)-py);
+            px=(px+ev.getX(b))/2;py=(py+ev.getY(b))/2;
+        }
+        if(action==MotionEvent.ACTION_MOVE){
+            handles.move(d,px,py,span);
+            if(widthBar!=null)widthBar.setProgress(d.width-ClockHandles.MIN_W);
+            if(heightBar!=null)heightBar.setProgress(d.height-ClockHandles.MIN_H);
+            position();
+        }else{
+            // Rebase after any pointer change so lifting one finger never jumps.
+            RectF r=border.rect;
+            int mode=pinch?ClockHandles.PINCH:action==MotionEvent.ACTION_DOWN?
+                ClockHandles.hit(px-r.centerX(),py-r.centerY(),r.width()/2,r.height()/2,dp(17)):
+                ClockHandles.MOVE;
+            int w=preview.getWidth();
+            handles.begin(d,mode,w-2*(w/26),preview.getHeight()-w,px,py,span);
+            border.invalidate();
         }
         return true;
     }
@@ -184,37 +242,42 @@ final class ClockEditor {
     private void position(){
         int width=preview.getWidth(),height=preview.getHeight();
         if(width<=1||height<=1)return;
-        date.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,width*.045f);
+        date.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,width*(lock?.041f:.052f));
         int pad=width/26,top=height/15;
         if(lock){
-            int h=lockSize==1?(int)(width*1.07f):width/3;
-            top+=height/18;
-            place(date,0,top,width,width/14);
-            top+=width/12;
-            place(lockTime,0,top,width,h);
-            lockTime.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,width*(lockSize==1?.465f:.263f));
-            place(border,pad,top,width-pad*2,h);
+            // Match the system clock region observed in portrait on Android 17.
+            boolean large=lockSize==1;
+            int h=large?Math.round(width*.88f):width/4;
+            top=large?Math.round(height*.49f)-h/2:height/16;
+            int left=large?0:width/21;
+            place(date,width/13,large?height/19:top+h,width-width/9,width/13);
+            place(lockTime,left,top,width-left,h);
+            lockTime.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,width*(large?.47f:.185f));
+            border.frame(pad,top,width-pad*2,h);
         }else{
             int usable=width-2*pad,w=usable*d.width/100,h=usable*d.height/100;
-            availableX=usable-w;availableY=Math.max(1,Math.min(usable,height-h-width));
+            int availableX=usable-w,availableY=Math.max(1,Math.min(usable,height-h-width));
             int left=pad+availableX*d.x/100;
             top+=availableY*d.y/100;
             int extra=Math.min(pad/2,w/12);
             place(date,left,top,w,width/14);top+=width/10;
             place(face,left,top,w,h);
-            place(border,left-extra,top-extra,w+extra*2,h+extra*2);
+            border.frame(left-extra,top-extra,w+extra*2,h+extra*2);
         }
     }
     private void update(){
+        border.setVisibility(lock?View.GONE:View.VISIBLE);
         face.setVisibility(lock?View.GONE:View.VISIBLE);
         lockTime.setVisibility(lock?View.VISIBLE:View.GONE);
         if(lock){
             date.setTextColor(-1);
+            date.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+            lockTime.setGravity(lockSize==1?Gravity.CENTER:Gravity.START|Gravity.CENTER_VERTICAL);
             lockTime.setFormat12Hour(lockSize==1?"hh\nmm":"h:mm");
             lockTime.setFormat24Hour(lockSize==1?"HH\nmm":"HH:mm");
             lockStyle(lockTime,d,lockWeight,lockSize);
         }else{
-            date.setTextColor(d.color);
+            date.setTextColor(d.color);date.setGravity(Gravity.CENTER);
             boolean glass=ui.glassEnabled&&Looks.glass(ui.appearance);
             face.configure(d,glass?wallpaper:null,glass);
         }
@@ -223,6 +286,7 @@ final class ClockEditor {
     }
     private void build(){
         updates.clear();body.removeAllViews();
+        widthBar=heightBar=null;handles.mode=ClockHandles.MOVE;
         ((ScrollView)body.getParent()).scrollTo(0,0);
         for(int i=0;i<2;i++){
             boolean active=lock==(i==1);
@@ -236,27 +300,27 @@ final class ClockEditor {
         if(!lock){
             if(tab==0){
                 samples(false);
-                slider("Ширина",25,96,d.width,1,n->d.width=n);
-                slider("Высота",8,75,d.height,1,n->d.height=n);
-                note("Перемещайте часы пальцем на экране выше");
+                dimensions();
+                note("Передвигайте часы одним пальцем. Потяните за точки рамки или измените размер двумя пальцами.");
             }else if(tab==1){
                 samples(true);
                 slider("Толщина",200,800,d.weight,10,n->d.weight=n);
-                slider("Ширина",25,96,d.width,1,n->d.width=n);
-                slider("Высота",8,75,d.height,1,n->d.height=n);
+                dimensions();
             }else{
                 boolean glass=ui.glassEnabled&&Looks.glass(ui.appearance);
                 options(new String[]{"Цвет","Градиент","Стекло","Слой"},()->d.effect,n->d.effect=n,glass?-1:2);
                 slider("Плотность",20,100,d.opacity,1,n->d.opacity=n);
+                pairs();
                 colors("Часы",0);colors("Минуты",1);
                 if(!glass)note("Для эффекта стекла включите стекло в темах");
             }
         }else{
             if(tab==0){
-                options(new String[]{"В строку","Крупные"},()->lockSize,n->{lockSize=n;build();},-1);
+                lockSamples();
+                lockPresets();
                 slider("Ширина",25,lockSize==1?151:120,d.lockWidth,1,n->d.lockWidth=n);
                 slider("Толщина",200,800,lockWeight,50,n->lockWeight=n);
-                note("При уведомлениях система может уменьшить часы");
+                note("Положение часов и даты выбирает Android. При уведомлениях часы могут уменьшиться.");
             }else if(tab==1){
                 options(new String[]{"Прямые","Округлые"},()->d.rounded,n->d.rounded=n,-1);
                 options(new String[]{"Обычные","Курсив"},()->d.italic,n->d.italic=n,-1);
@@ -270,12 +334,75 @@ final class ClockEditor {
         }
         update();
     }
+    private void dimensions(){
+        widthBar=slider("Ширина",ClockHandles.MIN_W,ClockHandles.MAX_W,d.width,1,n->d.width=n);
+        heightBar=slider("Высота",ClockHandles.MIN_H,ClockHandles.MAX_H,d.height,1,n->d.height=n);
+    }
+    private void lockPresets(){
+        String[] names={"Мягкие","Высокие","Тонкие","Плотные","Наклон","Компакт"};
+        // Width, stroke, end cap, slant, large clock.
+        int[][] styles={{83,400,1,0,1},{35,400,0,0,1},{88,200,1,0,1},
+                {104,750,0,0,1},{92,550,1,1,1},{83,450,1,0,0}};
+        HorizontalScrollView strip=new HorizontalScrollView(ui);
+        strip.setHorizontalScrollBarEnabled(false);
+        LinearLayout row=ui.row();strip.addView(row);ui.add(body,strip,88,9);
+        for(int i=0;i<names.length;i++){
+            int[] s=styles[i];
+            FrameLayout box=new FrameLayout(ui);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(82),dp(85));
+            lp.leftMargin=i==0?0:dp(8);row.addView(box,lp);
+            TextView time=new TextView(ui);
+            time.setText(s[4]==1?"14\n46":"14:46");
+            time.setTypeface(ClockFont.get(ui,s[1],s[0],s[2]*100,s[3]));
+            time.setTextColor(INK);time.setTextSize(s[4]==1?28:20);
+            time.setIncludeFontPadding(false);time.setLineSpacing(0,.84f);time.setGravity(Gravity.CENTER);
+            box.addView(time,new FrameLayout.LayoutParams(-1,dp(59),Gravity.TOP));
+            TextView title=label(names[i],12,INK);
+            box.addView(title,new FrameLayout.LayoutParams(-1,dp(26),Gravity.BOTTOM));
+            ui.action(box,()->{
+                d.lockWidth=s[0];lockWeight=s[1];d.rounded=s[2];d.italic=s[3];lockSize=s[4];
+                int x=strip.getScrollX();build();
+                View next=body.getChildAt(1);
+                next.post(()->next.scrollTo(x,0));
+            });
+            updates.add(()->{
+                boolean on=d.lockWidth==s[0]&&lockWeight==s[1]&&d.rounded==s[2]&&d.italic==s[3]&&lockSize==s[4];
+                selected(box,on);title.setTextColor(on?BLUE:INK);
+            });
+        }
+    }
+    private void lockSamples(){
+        LinearLayout row=ui.row();ui.add(body,row,79,2);
+        for(int i=0;i<2;i++){
+            int size=i;
+            FrameLayout box=new FrameLayout(ui);
+            ui.flex(row,box,79,i==0?0:10);
+            String caption=i==0?"В строку":"Крупные";
+            box.setContentDescription(caption);
+            TextView time=new TextView(ui);
+            time.setText(i==0?"09:41":"09\n41");time.setMaxLines(i+1);
+            time.setIncludeFontPadding(false);time.setLineSpacing(0,.84f);
+            time.setLetterSpacing(-.04f);time.setGravity(Gravity.CENTER);
+            time.setAutoSizeTextTypeUniformWithConfiguration(12,i==0?30:34,1,android.util.TypedValue.COMPLEX_UNIT_DIP);
+            FrameLayout.LayoutParams slot=new FrameLayout.LayoutParams(-1,dp(49),Gravity.TOP);
+            slot.setMargins(dp(10),dp(6),dp(10),0);box.addView(time,slot);
+            TextView title=label(caption,13,INK);
+            box.addView(title,new FrameLayout.LayoutParams(-1,dp(26),Gravity.BOTTOM));
+            ui.action(box,()->{if(lockSize!=size){lockSize=size;build();}});
+            updates.add(()->{
+                boolean on=lockSize==size;
+                selected(box,on);title.setTextColor(on?BLUE:INK);
+                lockStyle(time,d,lockWeight,size);
+                time.setTextColor(on?0xff104bc1:0xff353947);
+            });
+        }
+    }
     private void note(String text){
         TextView t=ui.txt(text,12,420,0xff656a72);
         t.setGravity(Gravity.CENTER);ui.add(body,t,-2,6);
     }
     private void samples(boolean fonts){
-        String[] names=fonts?new String[]{"Гротеск","Узкий","С засечками","Моно","Круглый","Точки","Пиксели","Сегменты"}:
+        String[] names=fonts?new String[]{"Мягкий","Прямой","С засечками","Моно","Круглый","Точки","Пиксели","Сегменты"}:
             new String[]{"Классика","Вытянутые","Широкие","В два ряда","Антиква","Сдвиг"};
         HorizontalScrollView scroller=new HorizontalScrollView(ui);
         scroller.setHorizontalScrollBarEnabled(false);
@@ -289,8 +416,8 @@ final class ClockEditor {
             if(fonts)sample.family=i;
             sample.color=sample.minuteColor=INK;
             ClockFace f=new ClockFace(ui);f.sample("0536");f.configure(sample,null,false);
-            int h=fonts?22:new int[]{17,43,23,46,16,43}[i];
-            int w=!fonts&&i==3?35:!fonts&&i==5?44:57;
+            int h=fonts?22:new int[]{17,46,23,46,16,43}[i];
+            int w=!fonts&&i==3?29:!fonts&&i==5?44:!fonts&&i==1?50:57;
             FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(dp(w),dp(h),Gravity.TOP|Gravity.CENTER_HORIZONTAL);
             pos.topMargin=dp(6+(46-h)/2);box.addView(f,pos);
             TextView t=label(names[i],11,INK);box.addView(t,new FrameLayout.LayoutParams(-1,dp(28),Gravity.BOTTOM));
@@ -320,7 +447,7 @@ final class ClockEditor {
             });
         }
     }
-    private void slider(String name,int min,int max,int value,int step,IntConsumer change){
+    private SeekBar slider(String name,int min,int max,int value,int step,IntConsumer change){
         LinearLayout row=ui.row();
         TextView label=label(name,14,INK);label.setGravity(Gravity.CENTER_VERTICAL);row.addView(label,dp(83),dp(40));
         SeekBar bar=new SeekBar(ui);
@@ -330,12 +457,37 @@ final class ClockEditor {
         TextView count=label(""+Math.min(value,max),14,INK);row.addView(count,dp(34),dp(40));
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             public void onProgressChanged(SeekBar s,int n,boolean user){
-                int actual=min+n*step;count.setText(""+actual);change.accept(actual);update();
+                int actual=min+n*step;count.setText(""+actual);
+                if(user){change.accept(actual);update();}
             }
             public void onStartTrackingTouch(SeekBar s){}
             public void onStopTrackingTouch(SeekBar s){}
         });
-        ui.add(body,row,44,2);
+        ui.add(body,row,44,2);return bar;
+    }
+    private void pairs(){
+        int[][] palettes={{-1,0xff85c4ff},{0xffdbfffd,0xff58fff0},{0xfffff1d7,0xffffce94},
+            {0xffffe5b3,0xffd5cdff},{0xffdfff96,0xffb2f957},{0xfffff4e3,0xffffaccb},{-1,0xffff5449}};
+        String[] names={"Лёд","Неон","Янтарь","Сирень","Лайм","Роза","Коралл"};
+        HorizontalScrollView list=new HorizontalScrollView(ui);
+        list.setHorizontalScrollBarEnabled(false);
+        LinearLayout row=ui.row();list.addView(row);ui.add(body,list,48,3);
+        for(int i=0;i<palettes.length;i++){
+            int hour=palettes[i][0],minute=palettes[i][1];
+            LinearLayout chip=ui.row();chip.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(82),dp(42));
+            lp.rightMargin=dp(7);row.addView(chip,lp);
+            chip.setContentDescription("Пара цветов • "+names[i]);
+            chip.addView(label("09:",18,hour),dp(32),-1);
+            chip.addView(label("41",18,minute),dp(25),-1);
+            ui.action(chip,()->{d.color=hour;d.minuteColor=minute;update();});
+            updates.add(()->{
+                boolean on=d.color==hour&&d.minuteColor==minute;
+                GradientDrawable bg=ui.shape(0xff20242d,14);
+                if(on)bg.setStroke(dp(3),BLUE);
+                chip.setBackground(bg);chip.setSelected(on);
+            });
+        }
     }
     private void colors(String name,int part){
         LinearLayout line=ui.row();ui.add(body,line,46,4);

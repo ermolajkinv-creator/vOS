@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "name": "Жемчуг",
+  "accent": "#8AABF0",
+  "wallpaper": 4,
+  "glass": 84,
+  "columns": 4,
+  "clock": 1,
+  "weight": 400,
+  "themedIcons": true,
+  "glassEnabled": true,
+  "dial": "3,0,2,95,490,46,75,50,10,F5FCFF,BAD6FC,83,1,0,DAEEFF"
+}

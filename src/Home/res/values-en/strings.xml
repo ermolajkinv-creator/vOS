@@ -57,4 +57,16 @@
     <string name="shape_square_full">Rounded square</string>
     <string name="home_labels">Home screen labels</string>
     <string name="apply_icons">Apply</string>
+    <string name="widget_stack">Widget stack</string>
+    <string name="widget_hint">Swipe left or right to switch cards</string>
+    <string name="widget_battery">Battery</string>
+    <string name="widget_full">Fully charged</string>
+    <string name="widget_charging">Charging</string>
+    <string name="widget_plugged">Plugged in</string>
+    <string name="widget_unplugged">On battery power</string>
+    <string name="widget_unknown">Battery level unavailable</string>
+    <string name="widget_alarm">Alarm · %1$s</string>
+    <string name="widget_no_alarm">No alarms set</string>
+    <string name="widget_today">today</string>
+    <string name="widget_tomorrow">tomorrow</string>
 </resources>

@@ -1,7 +1,75 @@
 """Install vOS into a disposable ext4 image. Never operates on a block device."""
 from pathlib import Path
+from xml.parsers import expat
 import tempfile, hashlib, subprocess, os, sys, re, json, stat, xml.etree.ElementTree as ET
 root=Path(__file__).resolve().parents[1]
+
+CLOCK_FAMILY='google-sans-flex-clock'
+CLOCK_FONT='VosClock.ttf'
+
+def clock_fonts_xml(original):
+    """Edit only the clock face's filename, preserving the original XML bytes elsewhere."""
+    data=original if original is not None else (
+        b'<?xml version="1.0" encoding="utf-8"?>\n<fonts-modification version="1">\n</fonts-modification>\n')
+    # ElementTree alone would drop the LineageOS license before the root element.
+    # Expat exposes byte offsets and ignores comments containing sample XML.
+    parser=expat.ParserCreate()
+    stack=[]
+    names=[]
+    spans=[]
+    ends=[]
+    def start(tag,attrs):
+        stack.append((tag,attrs.get('name')))
+        if len(stack)==2 and attrs.get('name')==CLOCK_FAMILY:
+            if tag!='family' or attrs.get('customizationType')!='new-named-family':
+                raise ValueError(f'Unexpected definition of {CLOCK_FAMILY}')
+            names.append(CLOCK_FAMILY)
+    def text(value):
+        if len(stack)==3 and stack[1]==('family',CLOCK_FAMILY) and stack[2][0]=='font' and value.strip():
+            token=value.strip().encode('utf-8')
+            pos=parser.CurrentByteIndex+len(value)-len(value.lstrip())
+            if data[pos:pos+len(token)]!=token:
+                raise ValueError('Expected a plain UTF-8 clock font filename')
+            spans.append((pos,pos+len(token)))
+    def end(tag):
+        stack.pop()
+        if not stack:ends.append(parser.CurrentByteIndex)
+    parser.StartElementHandler=start
+    parser.EndElementHandler=end
+    parser.CharacterDataHandler=text
+    parser.Parse(data,True)
+    if names:
+        if len(names)!=1 or len(spans)!=1:
+            raise ValueError(f'Ambiguous {CLOCK_FAMILY} font')
+        first,last=spans[0]
+        result=data[:first]+CLOCK_FONT.encode()+data[last:]
+    else:
+        # A stock product partition may omit this family or the entire file.
+        index=ends[0]
+        before,after=data[:index],data[index:]
+        if before.endswith(b'/>'):
+            before,after=before[:-2]+b'>',b'</fonts-modification>'+after
+        newline=b'\r\n' if b'\r\n' in data else b'\n'
+        if not before.endswith(b'\n'):before+=newline
+        fragment=(f'    <family customizationType="new-named-family" name="{CLOCK_FAMILY}">\n'
+                  f'        <font>{CLOCK_FONT}\n'
+                  '            <axis tag="ROND" stylevalue="100"/>\n'
+                  '        </font>\n'
+                  '    </family>\n')
+        result=before+fragment.encode().replace(b'\n',newline)+after
+
+    doc=ET.fromstring(result)
+    if doc.tag!='fonts-modification' or doc.get('version')!='1':
+        raise ValueError('Expected Android fonts-modification version 1')
+    family=doc.find(f"./family[@name='{CLOCK_FAMILY}']")
+    fonts=family.findall('font') if family is not None else []
+    if len(fonts)!=1 or (fonts[0].text or '').strip()!=CLOCK_FONT:
+        raise ValueError(f'Incorrect {CLOCK_FAMILY} registration')
+    axes=fonts[0].findall("axis[@tag='ROND']")
+    if len(axes)!=1 or axes[0].get('stylevalue')!='100':
+        raise ValueError(f'Expected {CLOCK_FAMILY} with ROND=100')
+    return result
+
 def run(*a,**kw):
     return subprocess.run(list(map(str,a)),check=True,**kw)
 def verify(image):
@@ -68,6 +136,10 @@ class Ext4:
             assert self.read(path)==data,path
             self.entries[path]=hashlib.sha256(data).hexdigest()
     def install(self,product):
+        custom=f'{product}/etc/fonts_customization.xml'
+        xml=clock_fonts_xml(self.read(custom) if self.exists(custom) else None)
+        self.write(f'{product}/fonts/{CLOCK_FONT}',root/'src/Common/assets'/CLOCK_FONT)
+        self.write(custom,xml)
         for apk,folder in [('Home','app/vOSHome'),('Studio','priv-app/vOSStudio'),('Shell','overlay'),('Framework','overlay')]:
             file='vOS'+apk+'.apk'
             self.write(f'{product}/{folder}/{file}',root/'work'/file)

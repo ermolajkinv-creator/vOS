@@ -97,7 +97,7 @@ public class FirstBoot extends BroadcastReceiver {
                 if(w.getWallpaperId(WallpaperManager.FLAG_SYSTEM)<=0 &&
                    w.getWallpaperId(WallpaperManager.FLAG_LOCK)<=0 &&
                    Settings.Secure.getString(c.getContentResolver(),THEME)==null)
-                    apply(c,0,75,4,1,400,true,true);
+                    apply(c,org.vos.glass.Looks.wallpaper(0),75,4,1,400,true,true);
                 else c.getSharedPreferences("studio",0).edit().putBoolean("installed",true).commit();
             }catch(Exception e){Log.e("vOS","Initial theme",e);}
             finally{result.finish();}

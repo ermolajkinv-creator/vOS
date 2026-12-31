@@ -72,6 +72,12 @@ public class ControlActivity extends GlassActivity {
     ImageView pause,previous,next;
     TextView mediaLabel,operator;
     Slider brightness,volume;
+    ControlPanel expandedPanel;
+    void expand(Slider slider){
+        if(isFinishing()||isDestroyed()||expandedPanel!=null)return;
+        expandedPanel=new ControlPanel(this,slider);
+        expandedPanel.show();
+    }
     float startY,startX,displacement;
     boolean dragging,closing;
     VelocityTracker tracker;
@@ -103,7 +109,11 @@ public class ControlActivity extends GlassActivity {
         date.setSingleLine(true);date.setIncludeFontPadding(false);date.setGravity(Gravity.CENTER_VERTICAL);
         date.setTextColor(white);date.setTextSize(15);date.setTooltipText("Темы vOS");
         date.setContentDescription("Темы vOS");
-        if(appearance==0){action(date,themes);flex(header,date,44,0);}
+        if(appearance==0){
+            date.setAutoSizeTextTypeUniformWithConfiguration(11,16,1,2);
+            date.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            action(date,themes);flex(header,date,44,0);
+        }
         else{
             LinearLayout timeBox=column();
             TextClock now=mono||appearance==5?new DotClock(this):new TextClock(this);
@@ -135,6 +145,7 @@ public class ControlActivity extends GlassActivity {
         gear.setBounds(0,0,dp(16),dp(16));gear.setTint(soft);
         operator.setTooltipText("Настройки");action(operator,settings);
         if(appearance==0){
+            operator.setAutoSizeTextTypeUniformWithConfiguration(11,14,1,2);
             operator.setCompoundDrawables(null,null,gear,null);flex(header,operator,44,4);
         }else{
             operator.setAutoSizeTextTypeUniformWithConfiguration(10,13,1,2);
@@ -152,10 +163,10 @@ public class ControlActivity extends GlassActivity {
 
         int width=getResources().getConfiguration().screenWidthDp;
         int tileHeight=clamp(Math.round(width*.39f),132,176);
-        int networkHeight=express?70:clamp(Math.round(width*.18f),64,80);
+        int networkHeight=express?70:clamp(Math.round(width*.18f),appearance==0?68:64,80);
         LinearLayout network=row();
         wifi=new Tile(R.drawable.ic_qs_wifi,"Wi-Fi",()->open(Settings.Panel.ACTION_INTERNET_CONNECTIVITY));
-        cellular=new Tile(R.drawable.ic_qs_data,(mono||appearance>=3)?"Данные":"Моб. данные",()->open(Settings.ACTION_NETWORK_OPERATOR_SETTINGS));
+        cellular=new Tile(R.drawable.ic_qs_data,(mono||appearance>=3||(appearance==0&&width<365))?"Данные":"Моб. данные",()->open(Settings.ACTION_NETWORK_OPERATOR_SETTINGS));
         wifi.setOnLongClickListener(v->{open(Settings.ACTION_WIFI_SETTINGS);return true;});
         flex(network,wifi,networkHeight,0);flex(network,cellular,networkHeight,express?8:14);
         add(page,network,-2,appearance==0?6:14);
@@ -179,6 +190,10 @@ public class ControlActivity extends GlassActivity {
         mediaLabel.setSingleLine(true);mediaLabel.setAutoSizeTextTypeUniformWithConfiguration(11,15,1,2);
         action(mediaLabel,()->launch(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN,Intent.CATEGORY_APP_MUSIC)));
         mediaLabel.setTooltipText("Открыть музыку");
+        if(appearance==0){
+            mediaLabel.setTextColor(white);mediaLabel.setSingleLine(false);
+            mediaLabel.setMaxLines(2);mediaLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        }
         if(express){
             mediaLabel.setGravity(Gravity.CENTER_VERTICAL);mediaLabel.setSingleLine(false);
             mediaLabel.setMaxLines(2);mediaLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -435,7 +450,12 @@ public class ControlActivity extends GlassActivity {
                 label.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 subtitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
             }
-            flex(this,labels,-2,9);action(this,click);
+            if(appearance==0){
+                setPadding(dp(11),0,dp(8),0);
+                label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                subtitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            }
+            flex(this,labels,-2,appearance==0?7:9);action(this,click);
         }
         void show(boolean enabled,String status){
             if(appearance!=0){
@@ -447,7 +467,7 @@ public class ControlActivity extends GlassActivity {
             }
             lens(this,25,enabled?ACTIVE:0);
             glyph.setColorFilter(enabled?(this==cellular?0xff25ba57:accent):white);
-            label.setTextColor(enabled?0xff152338:white);subtitle.setTextColor(enabled?0xff576478:soft);
+            label.setTextColor(enabled?0xff152338:white);subtitle.setTextColor(enabled?0xff475264:0xeeffffff);
             subtitle.setText(status);
         }
     }
@@ -599,6 +619,7 @@ public class ControlActivity extends GlassActivity {
         return consumed||super.dispatchTouchEvent(e);
     }
     @Override protected void onDestroy(){
+        if(expandedPanel!=null)expandedPanel.dismiss();
         releaseTracker();sheet.stop();
         if(entrance!=null)entrance.cancel();
         super.onDestroy();
@@ -606,7 +627,9 @@ public class ControlActivity extends GlassActivity {
     class Slider extends View {
         final boolean sun;
         final Drawable symbol;
-        int n,max;
+        final int stream;
+        final ControlPanel panel;
+        int n,min,max;
         final Paint fill=new Paint(Paint.ANTI_ALIAS_FLAG);
         final Path clip=new Path(),surface=new Path();
         float fraction,slope,press,overscroll;
@@ -615,8 +638,7 @@ public class ControlActivity extends GlassActivity {
         String percent;
         final Runnable hold=()->{
             if(touching&&!seeking){
-                held=true;performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-                performLongClick();
+                held=true;performLongClick();
             }
         };
         final Runnable hideNumber=()->{showNumber=false;invalidate();};
@@ -651,22 +673,49 @@ public class ControlActivity extends GlassActivity {
             invalidate();
         }
         Slider(boolean brightness){
-            super(ControlActivity.this);sun=brightness;symbol=getDrawable(sun?R.drawable.ic_qs_sun:R.drawable.ic_qs_sound).mutate();
-            lens(this,corners(appearance==1?28:appearance==2?18:25),0);setFocusable(true);setClickable(true);
-            setContentDescription(sun?"Яркость":"Громкость мультимедиа");
-            setOnLongClickListener(v->{open(sun?Settings.ACTION_DISPLAY_SETTINGS:Settings.Panel.ACTION_VOLUME);return true;});
+            this(brightness,AudioManager.STREAM_MUSIC,brightness?R.drawable.ic_qs_sun:R.drawable.ic_qs_sound,
+                 brightness?"Яркость":"Громкость мультимедиа",null);
+        }
+        Slider(boolean brightness,int stream,int glyph,String title,ControlPanel panel){
+            super(ControlActivity.this);
+            sun=brightness;this.stream=stream;this.panel=panel;symbol=getDrawable(glyph).mutate();
+            if(panel==null)lens(this,corners(appearance==1?28:appearance==2?18:25),0);
+            else setBackground(shape(0x63091629,25));
+            setFocusable(true);setClickable(panel==null);setContentDescription(title);
+            if(panel==null)setOnLongClickListener(v->{
+                if(appearance==0)expand(this);else open(sun?Settings.ACTION_DISPLAY_SETTINGS:Settings.Panel.ACTION_VOLUME);
+                return true;
+            });
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
             fill.setColor(0xeaffffff);setWillNotDraw(false);read();
         }
+        private boolean canAdjustSound(){
+            if(audio==null||audio.isVolumeFixed())return false;
+            if(stream!=AudioManager.STREAM_RING)return true;
+            // Do not unmute, exit vibrate, or cross the zero step on the ringer stream.
+            NotificationManager policy=getSystemService(NotificationManager.class);
+            return policy!=null&&policy.getCurrentInterruptionFilter()==NotificationManager.INTERRUPTION_FILTER_ALL
+                    &&audio.getRingerMode()==AudioManager.RINGER_MODE_NORMAL&&!audio.isStreamMute(stream)
+                    &&audio.getStreamVolume(stream)>0;
+        }
         void read(){
-            max=sun?255:Math.max(1,audio.getStreamMaxVolume(3));
-            n=sun?readSetting(Settings.System.SCREEN_BRIGHTNESS,128):audio.getStreamVolume(3);
+            if(sun){
+                min=4;max=255;n=clamp(readSetting(Settings.System.SCREEN_BRIGHTNESS,128),0,max);
+            }else try{
+                max=Math.max(1,audio.getStreamMaxVolume(stream));
+                min=Math.max(stream==AudioManager.STREAM_RING?1:0,audio.getStreamMinVolume(stream));
+                n=clamp(audio.getStreamVolume(stream),0,max);
+                setEnabled(min<max&&canAdjustSound());
+            }catch(RuntimeException unavailable){
+                min=n=0;max=1;setEnabled(false);
+            }
+            setAlpha(isEnabled()?1f:.58f);
             if(isLaidOut())level.to(n/(float)max);else level.snap(n/(float)max);
             describeLevel();
         }
         private void describeLevel(){
-            percent=Math.round(n*100f/max)+(appearance==1?"%":" %");
-            setStateDescription(percent);invalidate();
+            percent=Math.round(n*100f/max)+(appearance==1||panel!=null?"%":" %");
+            setStateDescription(isEnabled()?percent:percent+", недоступно");invalidate();
         }
         private void markings(Canvas c,int color){
             int x=dp(25),y=getHeight()/2,d=dp(11);
@@ -776,16 +825,24 @@ public class ControlActivity extends GlassActivity {
             int x=(int)(w*.5f),y=(int)h-dp(33),d=dp(14);
             symbol.setBounds(x-d,y-d,x+d,y+d);
             symbol.setTint(white);symbol.draw(c);
-            c.clipPath(surface);symbol.setTint(sun?0xffff9818:0xff3786ff);symbol.draw(c);c.restore();
-            if(showNumber)number(c);
+            int tint=sun?0xffff9818:stream==AudioManager.STREAM_RING?0xff19a674:
+                    stream==AudioManager.STREAM_ALARM?0xff985ae6:0xff3786ff;
+            c.clipPath(surface);symbol.setTint(tint);symbol.draw(c);c.restore();
+            if(panel==null?showNumber:!sun)number(c);
         }
         void change(int val){
-            int next=clamp(val,sun?4:0,max);
+            if(!isEnabled())return;
+            int next=clamp(val,min,max);
             if(sun){
                 if(readSetting(Settings.System.SCREEN_BRIGHTNESS_MODE,0)!=0&&!writeSetting(Settings.System.SCREEN_BRIGHTNESS_MODE,0))return;
                 if(!writeSetting(Settings.System.SCREEN_BRIGHTNESS,next))return;
-            }else try{audio.setStreamVolume(3,next,0);}catch(SecurityException e){return;}
+            }else try{
+                if(!canAdjustSound()){read();if(panel!=null)panel.levelChanged();return;}
+                audio.setStreamVolume(stream,next,0);
+                if(panel!=null)next=clamp(audio.getStreamVolume(stream),0,max);
+            }catch(RuntimeException unavailable){read();return;}
             n=next;level.to(n/(float)max);describeLevel();reveal();
+            if(panel!=null)panel.levelChanged();
         }
         void reveal(){
             removeCallbacks(hideNumber);showNumber=true;invalidate();
@@ -796,14 +853,19 @@ public class ControlActivity extends GlassActivity {
             super.onInitializeAccessibilityNodeInfo(info);
             info.setRangeInfo(new AccessibilityNodeInfo.RangeInfo(
                     AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_INT,0,max,n));
+            if(!isEnabled())return;
             info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS);
             if(n<max)info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD);
-            if(n>(sun?4:0))info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD);
+            if(n>min)info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD);
             info.setScrollable(true);
-            info.addAction(new AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_LONG_CLICK,
-                    sun?"Настройки экрана":"Панель звука"));
+            if(panel==null){
+                String label=sun?(appearance==0?"Регулятор яркости":"Настройки экрана"):"Панель звука";
+                info.addAction(new AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_LONG_CLICK,label));
+                info.addAction(new AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK,label));
+            }
         }
         @Override public boolean performAccessibilityAction(int action,Bundle args){
+            if(!isEnabled())return super.performAccessibilityAction(action,args);
             if(action==AccessibilityNodeInfo.ACTION_SCROLL_FORWARD||action==AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD){
                 change(n+(action==AccessibilityNodeInfo.ACTION_SCROLL_FORWARD?1:-1)*Math.max(1,max/16));return true;
             }
@@ -813,11 +875,12 @@ public class ControlActivity extends GlassActivity {
                 if(!Float.isFinite(value))return false;
                 change(Math.round(value));return true;
             }
-            if(action==AccessibilityNodeInfo.ACTION_CLICK)return performLongClick();
+            if(panel==null&&action==AccessibilityNodeInfo.ACTION_CLICK)return performLongClick();
             return super.performAccessibilityAction(action,args);
         }
         // A hold opens the full system control without first changing the level.
         @Override public boolean onTouchEvent(MotionEvent e){
+            if(!isEnabled()&&!touching)return false;
             int a=e.getActionMasked();
             boolean horizontal=appearance==1;
             if(a==MotionEvent.ACTION_DOWN){
@@ -825,7 +888,7 @@ public class ControlActivity extends GlassActivity {
                 if(!horizontal)getParent().requestDisallowInterceptTouchEvent(true);
                 if(entrance!=null&&entrance.isRunning())entrance.end();
                 if(ValueAnimator.areAnimatorsEnabled())pressure.to(1);
-                reveal();postDelayed(hold,ViewConfiguration.getLongPressTimeout());
+                reveal();if(panel==null)postDelayed(hold,ViewConfiguration.getLongPressTimeout());
                 return true;
             }
             if(!touching)return false;
@@ -845,7 +908,7 @@ public class ControlActivity extends GlassActivity {
                 float extra=raw-Math.max(0,Math.min(1,raw));
                 if(ValueAnimator.areAnimatorsEnabled()&&a==MotionEvent.ACTION_MOVE)
                     edge.to((float)Math.tanh(extra*4));
-                int next=clamp(Math.round(max*raw),sun?4:0,max);
+                int next=clamp(Math.round(max*raw),min,max);
                 if(next!=n||tap)change(next);
             }
             if(a==MotionEvent.ACTION_UP||a==MotionEvent.ACTION_CANCEL){
@@ -854,7 +917,7 @@ public class ControlActivity extends GlassActivity {
                 pressure.to(0);edge.to(0);seeking=false;
                 if(tap)performClick();
                 postDelayed(hideNumber,760);
-                if(!sun)postDelayed(refreshVolume,140);
+                if(!sun&&panel==null)postDelayed(refreshVolume,140);
             }
             return true;
         }

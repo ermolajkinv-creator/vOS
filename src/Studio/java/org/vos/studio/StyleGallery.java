@@ -194,9 +194,14 @@ final class StyleGallery {
             if(w>0&&h>0){
                 date.setTextSize(TypedValue.COMPLEX_UNIT_PX,w*.054f);
                 if(locked){
-                    place(date,0,h/8,w,w/10);
-                    time.setTextSize(TypedValue.COMPLEX_UNIT_PX,w*(ui.clock==1?.454f:.26f));
-                    place(time,0,h/8+w/10,w,ui.clock==1?w:w/3);
+                    boolean large=ui.clock==1;
+                    int th=large?w*88/100:w/4;
+                    int top=large?h*49/100-th/2:h/16, left=large?0:w/21;
+                    date.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+                    place(date,w/13,large?h/19:top+th,w-w/9,w/13);
+                    time.setGravity(large?Gravity.CENTER:Gravity.START|Gravity.CENTER_VERTICAL);
+                    time.setTextSize(TypedValue.COMPLEX_UNIT_PX,w*(large?.47f:.185f));
+                    place(time,left,top,w-left,th);
                 }else{
                     ClockDesign d=ui.dial;
                     int usable=w*93/100,dw=usable*d.width/100,dh=usable*d.height/100;

@@ -33,7 +33,8 @@ public final class ClockFace extends View {
     private String fixed;
     private final int[] digits = {0,0,0,0};
     private int minute = -1;
-    private boolean listening;
+    private boolean listening, windowAnchor;
+    public void anchorToWindow(){windowAnchor=true;}
     private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Paint type = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
     private final Path[] words = {new Path(),new Path()};
@@ -45,6 +46,7 @@ public final class ClockFace extends View {
     private BitmapShader transmitted, refracted;
     private Shader bevel;
     private int oldX,oldY,oldW,oldH;
+    private DigitGlass optics;
     private float rim;
     private final BroadcastReceiver changes = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) { readClock(); }
@@ -71,6 +73,7 @@ public final class ClockFace extends View {
                 glass!=glassEnabled || wall!=wallpaper) {
             color=design.color;
             minuteColor=design.minuteColor;
+            if(effect!=design.effect||glass!=glassEnabled)shapesDirty=true;
             effect=design.effect;
             glass=glassEnabled;
             wall=wallpaper;
@@ -146,11 +149,16 @@ public final class ClockFace extends View {
     private static int clamp(int x,int a,int b) { return Math.min(b,Math.max(a,x)); }
     private int strokeWeight() { return layout==2 ? Math.min(900,weight+150) : weight; }
 
-    private void font() {
+    private void font(int w,int h) {
         int choice=family;
         String face=choice==1?"sans-serif-condensed":choice==2?"serif":
                 choice==3?"monospace":"sans-serif";
         type.setTypeface(Typeface.create(Typeface.create(face,Typeface.NORMAL),strokeWeight(),false));
+        if(family==0||family==1){
+            float ratio=(layout==3?1.00f:layout==5?.74f:layout==0?.22f:.24f)*w/h;
+            int width=clamp(Math.round(25+(ratio*800-176)/4.1f),25,151);
+            type.setTypeface(ClockFont.get(getContext(),strokeWeight(),width,family==0?100:0,0));
+        }
         type.setStrokeCap(Paint.Cap.ROUND);
         type.setStrokeJoin(Paint.Join.ROUND);
         type.setStrokeWidth(7f+.035f*(strokeWeight()-200));
@@ -212,12 +220,12 @@ public final class ClockFace extends View {
     }
     private float advance(int digit) {
         if (family>=5 || family==3) return 1f;
-        if (digit==1) return family==4?.59f:.74f;
+        if (digit==1) return family==4?.59f:family<=1?.68f:.74f;
         return 1f;
     }
     private void line(int first,int count,float x,float y,float width,float height) {
         boolean colon=count==4 && (layout==0 || layout==4);
-        float spacing=family>=5?.16f:layout==1?.103f:layout==2?.076f:.106f;
+        float spacing=family>=5?.16f:layout==1?.144f:layout==2?.088f:.119f;
         float units=(count-1)*spacing+(colon?.34f:0);
         for (int i=first;i<first+count;i++) units+=advance(digits[i]);
         float step=width/units;
@@ -264,9 +272,11 @@ public final class ClockFace extends View {
     }
 
     private void rebuild(int w,int h) {
-        if (fontDirty) font();
-        words[0].rewind();
-        words[1].rewind();
+        if (fontDirty||family==0||family==1) font(w,h);
+        for(Path word:words){
+            word.rewind();
+            word.setFillType(Path.FillType.WINDING);
+        }
         float density=getResources().getDisplayMetrics().density;
         float pixel=Math.min(w,h);
         rim=Math.min(1.13f*density, Math.max(.62f,pixel*(family==5?.004f:.008f)));
@@ -277,6 +287,13 @@ public final class ClockFace extends View {
             line(0,2,pad,pad,width-shift,height*.482f);
             line(2,2,pad+shift,pad+.518f*height,width-shift,height*.482f);
         } else line(0,4,pad,pad,width,height);
+        // The variable font has overlapping strokes. Merge their silhouettes
+        // before outlining, otherwise a visible seam bisects the bowl of 6/9.
+        // A path op can change the fill rule to even-odd. Preserve that
+        // rule by operating on the final word, after the last addPath.
+        if (family<=1 && effect==2 && glass) {
+            for(Path word:words)word.op(word,Path.Op.UNION);
+        }
         shapesDirty=false;
     }
 
@@ -332,19 +349,20 @@ public final class ClockFace extends View {
 
     /** Anchor the image to the immediate wallpaper container, including in thumbnails.
      * The interior magnifies the wallpaper, while a second sample bends along the rim. */
-    private void align(int w,int h) {
-        View frame=getParent() instanceof View ? (View)getParent() : this;
+    private boolean align(int w,int h) {
+        View frame=windowAnchor?getRootView():getParent() instanceof View?(View)getParent():this;
         int fw=frame.getWidth(),fh=frame.getHeight();
         getLocationInWindow(position);
         frame.getLocationInWindow(parentPos);
         int x=position[0]-parentPos[0]+getPaddingLeft();
         int y=position[1]-parentPos[1]+getPaddingTop();
-        if (fw<=0 || fh<=0 || fw>w*4 || fh>h*12) { fw=w;fh=h;x=y=0; }
-        if (x==oldX && y==oldY && fw==oldW && fh==oldH) return;
+        if (fw<=0 || fh<=0) { fw=w;fh=h;x=y=0; }
+        if (x==oldX && y==oldY && fw==oldW && fh==oldH) return false;
         oldX=x;oldY=y;oldW=fw;oldH=fh;
         float zoom=Math.max(fw/(float)wall.getWidth(),fh/(float)wall.getHeight());
         map(transmitted,zoom,fw,fh,x,y,w,h,refracted==null?1:1.16f);
         if (refracted!=null) map(refracted,zoom,fw,fh,x,y,w,h,.86f);
+        return true;
     }
 
     private void map(BitmapShader shader,float scale,int fw,int fh,int x,int y,int w,int h,float zoom) {
@@ -363,11 +381,19 @@ public final class ClockFace extends View {
             measuredW=w;measuredH=h;
             shapesDirty=materialDirty=true;
         }
+        boolean changed=shapesDirty||materialDirty;
         if (shapesDirty) rebuild(w,h);
         if (materialDirty) materials(w,h);
         boolean usable=transmitted!=null && !wall.isRecycled()
                 && (canvas.isHardwareAccelerated() || wall.getConfig()!=Bitmap.Config.HARDWARE);
-        if (usable) align(w,h);
+        if (usable && refracted!=null && family<5 && w>=120 && h>=60 && canvas.isHardwareAccelerated()) {
+            if (optics==null) {optics=DigitGlass.create();changed=true;}
+            if (optics!=null && changed) optics.shape(w,h,words);
+        } else optics=null;
+        if (usable) {
+            boolean wallMoved=align(w,h);
+            if(optics!=null&&(changed||wallMoved))optics.light(transmitted,color,minuteColor,layout==3||layout==5);
+        }
         canvas.save();
         canvas.translate(getPaddingLeft(),getPaddingTop());
         for (int i=0;i<2;i++) {
@@ -378,16 +404,22 @@ public final class ClockFace extends View {
             pen.setStyle(Paint.Style.FILL);
             pen.setColor(c|0xff000000);
             if (effect==2 && glass) {
-                if (usable) {
-                    pen.setShader(transmitted);
-                    pen.setAlpha(alpha*56/100);
+                if (optics!=null) {
+                    pen.setShader(optics.shader(i));
+                    pen.setAlpha(alpha);
+                    canvas.drawPath(path,pen);
+                } else {
+                    if (usable) {
+                        pen.setShader(transmitted);
+                        pen.setAlpha(alpha*56/100);
+                        canvas.drawPath(path,pen);
+                    }
+                    pen.setShader(surface[i]);
+                    pen.setAlpha(alpha);
                     canvas.drawPath(path,pen);
                 }
-                pen.setShader(surface[i]);
-                pen.setAlpha(alpha);
-                canvas.drawPath(path,pen);
                 pen.setStyle(Paint.Style.STROKE);
-                if (usable && family!=5) {
+                if (usable && family!=5 && optics==null) {
                     pen.setShader(refracted);
                     pen.setStrokeWidth(rim*2.35f);
                     pen.setAlpha(alpha*46/100);

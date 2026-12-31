@@ -57,4 +57,16 @@
     <string name="shape_square_full">Скруглённый квадрат</string>
     <string name="home_labels">Подписи на рабочем столе</string>
     <string name="apply_icons">Применить</string>
+    <string name="widget_stack">Стопка виджетов</string>
+    <string name="widget_hint">Листайте карточки влево и вправо</string>
+    <string name="widget_battery">Батарея</string>
+    <string name="widget_full">Полностью заряжено</string>
+    <string name="widget_charging">Идёт зарядка</string>
+    <string name="widget_plugged">Подключено к питанию</string>
+    <string name="widget_unplugged">Работа от батареи</string>
+    <string name="widget_unknown">Уровень заряда недоступен</string>
+    <string name="widget_alarm">Будильник · %1$s</string>
+    <string name="widget_no_alarm">Будильников нет</string>
+    <string name="widget_today">сегодня</string>
+    <string name="widget_tomorrow">завтра</string>
 </resources>

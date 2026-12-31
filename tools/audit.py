@@ -18,6 +18,9 @@ def checkfile(d,path):
         location=next(p for p in m['files'] if p.endswith('/'+f))
         assert digest(Path('work',f).read_bytes())==m['files'][location]
         assert 'system_file:s0' in fs.info(location) and '0644' in fs.info(location)
+    allow=product+'/etc/permissions/privapp-permissions-vOS.xml'
+    assert fs.read(allow)==(root/'src/privapp-permissions-vOS.xml').read_bytes()
+    assert 'system_file:s0' in fs.info(allow) and '0644' in fs.info(allow)
     clock=product+'/fonts/'+CLOCK_FONT
     assert fs.read(clock)==(root/'src/Common/assets'/CLOCK_FONT).read_bytes()
     assert 'system_file:s0' in fs.info(clock) and '0644' in fs.info(clock)
@@ -28,6 +31,20 @@ def checkfile(d,path):
     assert all(line in prop for line in (b'ro.product.build.version.sdk=37\n',b'ro.product.build.version.release=17\n',b'ro.lineage.build.version=24.0\n',b'ro.product.vos.version=1.0\n'))
     print(d,'LineageOS 24.0 / Android 17 / SDK 37. APK hashes, modes, labels, config and removal list OK')
     shutil.rmtree(fs.folder)
+def check_lock():
+    import xml.etree.ElementTree as ET
+    allow=ET.parse('src/privapp-permissions-vOS.xml')
+    granted={p.attrib['name'] for p in allow.findall("./privapp-permissions[@package='org.vos.studio']/permission")}
+    expected={'android.permission.SET_WALLPAPER_COMPONENT','android.permission.WRITE_SECURE_SETTINGS'}
+    assert granted==expected
+    manifest=sp.check_output(['.build/android-15/aapt2','dump','xmltree','work/vOSStudio.apk','--file','AndroidManifest.xml'],text=True)
+    for name in expected|{'.LockWallpaper','android.permission.BIND_WALLPAPER','android.service.wallpaper.WallpaperService'}:
+        assert '"'+name+'"' in manifest,name
+    assert 'android.permission.BIND_NOTIFICATION_LISTENER_SERVICE' not in manifest
+    assert 'string/focal_area_target' in resources('work/vOSShell.apk')
+    print('Lock wallpaper service, permissions and SystemUI layout resource OK')
+
+check_lock()
 with tempfile.TemporaryDirectory(dir='work') as tmp:
     for target in ('maltose','gsi'):
         for app,path in [('Framework','/system/framework/framework-res.apk'),('Shell','/priv-app/SystemUI/SystemUI.apk')]:

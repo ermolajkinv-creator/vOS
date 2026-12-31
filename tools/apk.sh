@@ -9,6 +9,10 @@ bt="${VOS_BUILD_TOOLS:-$PWD/.build/android-15}"
 jarfile="${VOS_PLATFORM:-$PWD/.build/android-35/android.jar}"
 test -f "$jarfile" || jarfile="$PWD/.build/android-15/android.jar"
 test -f "$jarfile"
+if [ "$app" = Studio ]; then
+    jarfile="${VOS_SYSTEM_PLATFORM:-$PWD/.build/android-system-35/android.jar}"
+    test -s "$jarfile" || { echo "Studio requires the Android system SDK. See BUILD.md." >&2; exit 1; }
+fi
 if ! test -s .keys/apps.pk8; then bash tools/keys.sh; fi
 mkdir -p "$obj"
 rm -rf "$obj/classes" "$obj/gen" "$obj/classes.dex"

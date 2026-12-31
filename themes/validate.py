@@ -19,9 +19,12 @@ RANGES = {
     "clock": (0, 1),
     "weight": (200, 800),
     "appearance": (0, 6),
+    "lockRefraction": (0, 100),
 }
-REQUIRED = (set(RANGES) - {"appearance"}) | {"name", "accent", "themedIcons"}
-FIELDS = REQUIRED | {"glassEnabled", "frosted", "appearance", "dial"}
+NUMBER_DEFAULTS = {"appearance": 0, "lockRefraction": 72}
+REQUIRED = (set(RANGES) - NUMBER_DEFAULTS.keys()) | {"name", "accent", "themedIcons"}
+CLOCK_FIELDS = ("dial", "lockDial")
+FIELDS = REQUIRED | {"glassEnabled", "frosted", *NUMBER_DEFAULTS, *CLOCK_FIELDS}
 # Порядок совпадает с ClockDesign.encode(). Три значения RGB идут без решётки.
 DIAL = (
     ("layout", 0, 5), ("family", 0, 7), ("effect", 0, 3),
@@ -33,22 +36,22 @@ DIAL = (
 )
 
 
-def decode_dial(raw):
+def decode_dial(raw, field="dial"):
     """Проверяет строку часов и приводит её к тому же виду, что и vOS."""
     if type(raw) is not str or len(raw) > 100:
-        raise ValueError("Для dial нужна строка длиной до 100 символов")
+        raise ValueError(f"Для {field} нужна строка длиной до 100 символов")
     values = raw.split(",")
     if len(values) != len(DIAL):
-        raise ValueError("В dial должно быть 15 параметров через запятую")
+        raise ValueError(f"В {field} должно быть 15 параметров через запятую")
     for i, (key, low, high) in enumerate(DIAL):
         value = values[i]
         if low is None:
             if not re.fullmatch(r"[0-9A-Fa-f]{6}", value):
-                raise ValueError(f"В dial для {key} нужен цвет RRGGBB без знака #")
+                raise ValueError(f"В {field} для {key} нужен цвет RRGGBB без знака #")
             values[i] = value.upper()
         else:
             if not re.fullmatch(r"[0-9]{1,3}", value) or not low <= int(value) <= high:
-                raise ValueError(f"В dial для {key} нужно целое число от {low} до {high}")
+                raise ValueError(f"В {field} для {key} нужно целое число от {low} до {high}")
             values[i] = str(int(value))
     return ",".join(values)
 
@@ -84,9 +87,11 @@ def validate(data):
     if extra:
         raise ValueError("Неизвестные поля " + ", ".join(map(ascii, sorted(extra))))
 
-    theme.setdefault("appearance", 0)
-    if "dial" in theme:
-        theme["dial"] = decode_dial(theme["dial"])
+    for field, default in NUMBER_DEFAULTS.items():
+        theme.setdefault(field, default)
+    for field in CLOCK_FIELDS:
+        if field in theme:
+            theme[field] = decode_dial(theme[field], field)
     for key, (low, high) in RANGES.items():
         value = theme[key]
         # bool в Python наследуется от int, но в JSON это отдельный тип.
@@ -127,7 +132,8 @@ def self_test():
 
     raw = encode(good)
     full = raw.ljust(LIMIT)
-    if validate(full) != dict(good, accent="#D3AA00", glassEnabled=True, frosted=False, appearance=0):
+    if validate(full) != dict(good, accent="#D3AA00", glassEnabled=True, frosted=False,
+                              appearance=0, lockRefraction=72):
         raise RuntimeError("Ошибка проверки граничного размера")
     edge = dict(good, name=" 🪷" + "я" * 39 + " ", wallpaper=11, glass=100,
                 columns=6, clock=1, weight=800, themedIcons=True)
@@ -153,20 +159,34 @@ def self_test():
     valid_count += 1
     for mode in range(7):
         parsed = validate(encode(dict(good, appearance=mode)))
-        if parsed["appearance"] != mode or "dial" in parsed:
+        if parsed["appearance"] != mode or any(key in parsed for key in CLOCK_FIELDS):
             raise RuntimeError("У темы без dial изменился режим или появились часы")
         valid_count += 1
     # Толщина внутри dial не привязана к шагу 50 поля weight в объекте темы.
     sample = "005,4,0,100,701,58,57,50,18,ffe5b3,d5cdff,77,1,0,ffdbab"
     dial = "5,4,0,100,701,58,57,50,18,FFE5B3,D5CDFF,77,1,0,FFDBAB"
-    if validate(encode(dict(good, dial=sample)))["dial"] != dial:
-        raise RuntimeError("Ошибка нормализации dial без appearance")
+    for field, other in (("dial", "lockDial"), ("lockDial", "dial")):
+        parsed = validate(encode(dict(good, **{field: sample})))
+        if parsed[field] != dial or other in parsed:
+            raise RuntimeError(f"Ошибка нормализации отдельного поля {field}")
+        valid_count += 1
+    lock = "3,0,2,95,490,47,73,50,12,F5FCFF,BAD6FC,83,1,0,DAEEFF"
+    for value in (0, 68, 72, 100):
+        for source in (good, dict(good, lockDial=lock)):
+            parsed = validate(encode(dict(source, lockRefraction=value)))
+            if parsed["lockRefraction"] != value or parsed.get("lockDial") != source.get("lockDial"):
+                raise RuntimeError("Ошибка проверки lockRefraction")
+            valid_count += 1
+    parsed = validate(encode(dict(good, dial=sample, lockDial=lock.lower())))
+    if (parsed["dial"], parsed["lockDial"]) != (dial, lock) or validate(encode(parsed)) != parsed:
+        raise RuntimeError("Ошибка сохранения двух независимых циферблатов")
     valid_count += 1
     for bound in (1, 2):
         edge_dial = ",".join(str(item[bound]) if item[bound] is not None
                              else ("000000" if bound == 1 else "FFFFFF") for item in DIAL)
-        if validate(encode(dict(good, dial=edge_dial)))["dial"] != edge_dial:
-            raise RuntimeError("Ошибка граничных значений dial")
+        parsed = validate(encode(dict(good, dial=edge_dial, lockDial=edge_dial)))
+        if any(parsed[field] != edge_dial for field in CLOCK_FIELDS):
+            raise RuntimeError("Ошибка граничных значений часов")
         valid_count += 1
     for mode, wallpaper, accent, face in (
         (1, 6, "#B19AFF", "5,4,0,100,700,58,57,50,18,FFE5B3,D5CDFF,77,1,0,FFDBAB"),
@@ -181,7 +201,8 @@ def self_test():
     invalid = [b'{"glassEnabled":true,"glassEnabled":false,' + raw[1:],
                b'{"frosted":true,"frosted":false,' + raw[1:],
                b'{"appearance":1,"appearance":2,' + raw[1:],
-               b'{"dial":"' + dial.encode() + b'","dial":"' + dial.encode() + b'",' + raw[1:],
+               b'{"lockRefraction":0,"lockRefraction":72,' + raw[1:],
+               encode(dict(good, lockdial=lock)),
                encode(dict(good, glassEnabled=False, glass=101)),
                full + b" ", b"\xff", b"\xef\xbb\xbf" + raw, b"[]", b"null",
                raw + raw, b'{"version":1,' + raw[1:], b"[" * 2000 + b"]" * 2000,
@@ -196,12 +217,17 @@ def self_test():
                  "а\u202e", "а\u2069", 1],
         "accent": ["#FFF", "#00ABCDFF", "#AAFFG0", "aabbcc", 123456],
         "weight": [225],
+        "lockRefraction": [{}, [], "72", False, 72.0],
         "themedIcons": [0, 1, "true", None],
         "glassEnabled": [0, 1, "true", "false", None],
         "frosted": [0, 1, "true", "false", None],
-        "dial": [None, 1, True, [], {}, "", dial + ",", dial.rsplit(",", 1)[0], "1" * 101],
     }.items():
         for value in bad:
+            invalid.append(encode(dict(good, **{field: value})))
+    for field in CLOCK_FIELDS:
+        pair = encode({field: dial})[1:-1]
+        invalid.append(b"{" + pair + b"," + pair + b"," + raw[1:])
+        for value in (None, 1, True, [], {}, "", dial + ",", dial.rsplit(",", 1)[0], "1" * 101):
             invalid.append(encode(dict(good, **{field: value})))
     for i, (_, low, high) in enumerate(DIAL):
         bad = (["#AA55CC", "FFF", "FFFFFF00", "GG0000", ""] if low is None
@@ -209,7 +235,8 @@ def self_test():
         for value in bad:
             parts = dial.split(",")
             parts[i] = value
-            invalid.append(encode(dict(good, dial=",".join(parts))))
+            for field in CLOCK_FIELDS:
+                invalid.append(encode(dict(good, **{field: ",".join(parts)})))
     for number, payload in enumerate(invalid, 1):
         try:
             validate(payload)

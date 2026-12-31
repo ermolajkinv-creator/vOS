@@ -27,8 +27,17 @@ final class VtsTheme {
         return glassEnabled?(frosted?"Матовое ":"Жидкое ")+glass+" %":"Без стекла";
     }
     String dial;
+    String lockDial;
+    static final int DEFAULT_REFRACTION=72;
+    int lockRefraction=DEFAULT_REFRACTION;
+    VtsTheme refraction(int value)throws IOException{
+        lockRefraction=range(value,0,100);return this;
+    }
     VtsTheme customize(int mode,String face)throws IOException{
         appearance=range(mode,0,Looks.COUNT-1);dial=face==null?null:ClockDesign.decode(face).encode();return this;
+    }
+    VtsTheme lock(String face)throws IOException{
+        lockDial=face==null?null:ClockDesign.decode(face).encode();return this;
     }
 
     VtsTheme(String name,String accent,int wallpaper,int glass,int columns,int clock,
@@ -77,7 +86,9 @@ final class VtsTheme {
                ",\"glass\":"+glass+",\"columns\":"+columns+",\"clock\":"+clock+
                ",\"weight\":"+weight+",\"themedIcons\":"+themedIcons+
                ",\"glassEnabled\":"+glassEnabled+(frosted?",\"frosted\":true":"")+(appearance==0?"":",\"appearance\":"+appearance)+
-               (dial==null?"":",\"dial\":\""+dial+"\"")+"}\n";
+               (dial==null?"":",\"dial\":\""+dial+"\"")+
+               (lockDial==null?"":",\"lockDial\":\""+lockDial+"\"")+
+               (lockDial!=null&&lockRefraction!=DEFAULT_REFRACTION?",\"lockRefraction\":"+lockRefraction:"")+"}\n";
     }
 
     static VtsTheme parse(InputStream input) throws IOException {
@@ -161,16 +172,18 @@ final class VtsTheme {
                 if(fields.containsKey(key))throw error();
                 require(':');
                 switch(key){
-                    case "name":case "accent":case "dial":fields.put(key,string());break;
+                    case "name":case "accent":case "dial":case "lockDial":fields.put(key,string());break;
                     case "frosted":case "themedIcons":case "glassEnabled":fields.put(key,flag());break;
                     case "version":case "wallpaper":case "glass":case "columns":
-                    case "clock":case "weight":case "appearance":fields.put(key,number());break;
+                    case "clock":case "weight":case "appearance":case "lockRefraction":fields.put(key,number());break;
                     default:throw error();
                 }
             }while(take(','));
             require('}');space();
             Integer mode=(Integer)fields.remove("appearance");
             String dial=(String)fields.remove("dial");
+            String lockDial=(String)fields.remove("lockDial");
+            Integer refraction=(Integer)fields.remove("lockRefraction");
             Boolean matte=(Boolean)fields.remove("frosted");
             Boolean glassEnabled=(Boolean)fields.remove("glassEnabled");
             if(pos!=text.length()||fields.size()!=9||!Integer.valueOf(1).equals(fields.get("version")))throw error();
@@ -178,7 +191,9 @@ final class VtsTheme {
                 (Integer)fields.get("wallpaper"),(Integer)fields.get("glass"),
                 (Integer)fields.get("columns"),(Integer)fields.get("clock"),
                 (Integer)fields.get("weight"),(Boolean)fields.get("themedIcons"),
-                glassEnabled==null||glassEnabled).customize(mode==null?0:mode,dial).frost(Boolean.TRUE.equals(matte));
+                glassEnabled==null||glassEnabled).customize(mode==null?0:mode,dial)
+                .lock(lockDial).refraction(refraction==null?DEFAULT_REFRACTION:refraction)
+                .frost(Boolean.TRUE.equals(matte));
         }
     }
 }

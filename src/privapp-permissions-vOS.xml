@@ -2,5 +2,6 @@
 <permissions>
   <privapp-permissions package="org.vos.studio">
     <permission name="android.permission.WRITE_SECURE_SETTINGS"/>
+    <permission name="android.permission.SET_WALLPAPER_COMPONENT"/>
   </privapp-permissions>
 </permissions>

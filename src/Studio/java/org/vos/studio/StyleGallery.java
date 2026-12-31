@@ -94,6 +94,8 @@ final class StyleGallery {
     private void choose(int mode){
         if(mode==ui.appearance||ui.busy)return;
         ui.appearance=mode;ui.dial=ClockDesign.defaults(mode);
+        ui.lockRefraction=VtsTheme.DEFAULT_REFRACTION;
+        ui.lockDial=mode==Looks.GLASS?LockLayout.defaults():null;
         ui.style=Looks.wallpaper(mode);ui.themeName=FirstBoot.NAMES[ui.style];
         ui.accentHex="#"+FirstBoot.COLORS[ui.style];ui.weight=Looks.weight(mode);
         ui.refresh();
@@ -145,7 +147,8 @@ final class StyleGallery {
             date.setSingleLine(true);addView(date);
             time=new TextClock(ui);time.setIncludeFontPadding(false);time.setGravity(Gravity.CENTER);
             time.setLetterSpacing(-.045f);time.setLineSpacing(0,.84f);
-            face=new ClockFace(ui);addView(locked?time:face);
+            face=new ClockFace(ui);addView(face);
+            if(locked)addView(time);
             apps=new ImageView[locked?2:icons.length];
             for(int i=0;i<apps.length;i++){
                 ImageView v=apps[i]=new ImageView(ui);
@@ -158,14 +161,17 @@ final class StyleGallery {
         void update(){
             Bitmap bg=art(ui.style);image.setImageBitmap(bg);
             date.setTextColor(locked?ui.white:ui.dial.color);
-            if(locked){
+            boolean system=locked&&ui.lockDial==null;
+            time.setVisibility(system?VISIBLE:GONE);face.setVisibility(system?GONE:VISIBLE);
+            if(system){
                 ClockEditor.lockStyle(time,ui.dial,ui.weight,ui.clock);
                 time.setFormat24Hour(ui.clock==1?"HH\nmm":"HH:mm");
                 time.setFormat12Hour(ui.clock==1?"hh\nmm":"h:mm");
                 time.setShadowLayer(4,0,1,0x50000000);
             }else{
-                boolean glass=ui.glassEnabled&&Looks.glass(ui.appearance);
-                face.configure(ui.dial,glass?bg:null,glass);
+                boolean glass=ui.glassEnabled&&(locked||Looks.glass(ui.appearance));
+                face.setRefraction(locked?ui.lockRefraction:VtsTheme.DEFAULT_REFRACTION);
+                face.configure(locked?ui.lockDial:ui.dial,glass?bg:null,glass);
             }
             int mode=ui.appearance;
             boolean night=mode==2||mode==3||mode==5||mode==6;
@@ -193,7 +199,12 @@ final class StyleGallery {
             int w=MeasureSpec.getSize(ws),h=MeasureSpec.getSize(hs);
             if(w>0&&h>0){
                 date.setTextSize(TypedValue.COMPLEX_UNIT_PX,w*.054f);
-                if(locked){
+                if(locked&&ui.lockDial!=null){
+                    Rect frame=LockLayout.bounds(ui.lockDial,w,h);
+                    date.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+                    place(date,w/13,h/19,w-w/9,w/13);
+                    place(face,frame.left,frame.top,frame.width(),frame.height());
+                }else if(locked){
                     boolean large=ui.clock==1;
                     int th=large?w*88/100:w/4;
                     int top=large?h*49/100-th/2:h/16, left=large?0:w/21;

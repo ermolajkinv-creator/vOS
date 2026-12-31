@@ -9,8 +9,12 @@ final class ClockHandles {
     int mode=MOVE;
     private int width, height, x, y, usable, vertical;
     private float startX, startY, span;
+    private boolean freeLock;
     private static int clamp(int value,int lo,int hi){return Math.max(lo,Math.min(value,hi));}
-    private int roomY(int h){return Math.max(1,Math.min(usable,vertical-usable*h/100));}
+    private int roomY(int h){
+        int remaining=vertical-usable*h/100;
+        return Math.max(1,freeLock?remaining:Math.min(usable,remaining));
+    }
 
     // Test the nearest handle. Even at minimum size, keep the middle draggable.
     static int hit(float dx,float dy,float halfW,float halfH,float reach){
@@ -24,6 +28,12 @@ final class ClockHandles {
 
     void begin(ClockDesign d,int handle,int available,int verticalSpace,
                float px,float py,float distance){
+        begin(d,handle,available,verticalSpace,px,py,distance,false);
+    }
+
+    void begin(ClockDesign d,int handle,int available,int verticalSpace,
+               float px,float py,float distance,boolean freeLock){
+        this.freeLock=freeLock;
         width=d.width;height=d.height;x=d.x;y=d.y;
         usable=Math.max(1,available);vertical=verticalSpace;
         mode=handle;startX=px;startY=py;span=Math.max(1f,distance);

@@ -34,6 +34,12 @@ public final class ClockFace extends View {
     private final int[] digits = {0,0,0,0};
     private int minute = -1;
     private boolean listening, windowAnchor;
+    private int wallX,wallY,frameWidth,frameHeight;
+    /** A WallpaperService draws on a detached canvas with no View parent. */
+    public void anchorToSurface(int x,int y,int width,int height){
+        wallX=x;wallY=y;frameWidth=width;frameHeight=height;
+    }
+    public void tick(){readClock();}
     public void anchorToWindow(){windowAnchor=true;}
     private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Paint type = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
@@ -47,7 +53,19 @@ public final class ClockFace extends View {
     private Shader bevel;
     private int oldX,oldY,oldW,oldH;
     private DigitGlass optics;
-    private float rim;
+    private float rim, bend=1, wake=1;
+    private boolean lightDirty;
+    public void setRefraction(int percent){
+        float next=clamp(percent,0,100)/72f;
+        if(next==bend)return;
+        bend=next;
+        oldW=-1; // re-anchor both the AGSL and Canvas wallpaper samples
+        invalidate();
+    }
+    public void setWake(float progress){
+        if(wake==progress)return;
+        wake=progress;lightDirty=true;invalidate();
+    }
     private final BroadcastReceiver changes = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) { readClock(); }
     };
@@ -356,12 +374,15 @@ public final class ClockFace extends View {
         frame.getLocationInWindow(parentPos);
         int x=position[0]-parentPos[0]+getPaddingLeft();
         int y=position[1]-parentPos[1]+getPaddingTop();
+        if(frameWidth>0 && frameHeight>0){
+            x=wallX;y=wallY;fw=frameWidth;fh=frameHeight;
+        }
         if (fw<=0 || fh<=0) { fw=w;fh=h;x=y=0; }
         if (x==oldX && y==oldY && fw==oldW && fh==oldH) return false;
         oldX=x;oldY=y;oldW=fw;oldH=fh;
         float zoom=Math.max(fw/(float)wall.getWidth(),fh/(float)wall.getHeight());
-        map(transmitted,zoom,fw,fh,x,y,w,h,refracted==null?1:1.16f);
-        if (refracted!=null) map(refracted,zoom,fw,fh,x,y,w,h,.86f);
+        map(transmitted,zoom,fw,fh,x,y,w,h,refracted==null?1:1+.16f*bend);
+        if (refracted!=null) map(refracted,zoom,fw,fh,x,y,w,h,1-.14f*bend);
         return true;
     }
 
@@ -392,7 +413,10 @@ public final class ClockFace extends View {
         } else optics=null;
         if (usable) {
             boolean wallMoved=align(w,h);
-            if(optics!=null&&(changed||wallMoved))optics.light(transmitted,color,minuteColor,layout==3||layout==5);
+            if(optics!=null&&(changed||wallMoved||lightDirty)){
+                optics.light(transmitted,color,minuteColor,layout==3||layout==5,bend,wake);
+                lightDirty=false;
+            }
         }
         canvas.save();
         canvas.translate(getPaddingLeft(),getPaddingTop());

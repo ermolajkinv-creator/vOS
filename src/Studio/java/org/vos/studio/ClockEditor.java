@@ -30,11 +30,19 @@ final class ClockEditor {
     private final TextClock lockTime,date;
     private final FrameBorder border;
     private final ClockHandles handles=new ClockHandles();
-    private SeekBar widthBar,heightBar;
+    private SeekBar widthBar,heightBar,xBar,yBar;
+    private boolean moving;
     private final ArrayList<Runnable> updates=new ArrayList<>();
-    private ClockDesign d;
-    private int tab,lockSize,lockWeight;
-    private boolean lock;
+    // The system clock axes belong to the existing home recipe. A free lock clock
+    // has its own draft and survives switching between the two clock sources.
+    private ClockDesign d,homeDraft,lockDraft;
+    private int tab,lockSize,lockWeight,refraction;
+    private boolean visitedLock;
+    private boolean lock,custom,saving;
+    private final FrameLayout savingMask;
+    private boolean freeLock(){return lock&&custom;}
+    private boolean canGlass(){return ui.glassEnabled&&(freeLock()||Looks.glass(ui.appearance));}
+    private ClockDesign copy(ClockDesign design){return ClockDesign.read(design.encode(),ui.appearance);}
     private int dp(float v){return ui.dp(v);}
     private TextView label(String name,int size,int color){
         TextView t=ui.txt(name,size,560,color);
@@ -43,7 +51,9 @@ final class ClockEditor {
         return t;
     }
     ClockEditor(StudioActivity u,boolean editingLock){
-        ui=u;lock=editingLock;d=ClockDesign.read(u.dial.encode(),u.appearance);
+        ui=u;lock=visitedLock=editingLock;refraction=u.lockRefraction;homeDraft=copy(u.dial);
+        custom=u.lockDial!=null;lockDraft=custom?copy(u.lockDial):null;
+        d=freeLock()?lockDraft:homeDraft;
         lockSize=u.clock;lockWeight=u.weight;
         dialog=new Dialog(u,android.R.style.Theme_Material_NoActionBar);
         Window w=dialog.getWindow();w.setDecorFitsSystemWindows(false);
@@ -52,8 +62,8 @@ final class ClockEditor {
         full.setBackgroundColor(0xff101114);
         full.setOnApplyWindowInsetsListener((v,in)->{
             Insets cut=in.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
-            full.setPadding(cut.left,cut.top,cut.right,0);
-            bodyInset(cut.bottom);return in;
+            full.setPadding(cut.left,cut.top,cut.right,cut.bottom);
+            return in;
         });
         LinearLayout head=ui.row();
         head.setPadding(dp(13),0,dp(13),0);
@@ -62,12 +72,13 @@ final class ClockEditor {
         TextView reset=label("Сбросить",14,0xffc1c4cb);
         ui.action(reset,()->{
             ClockDesign def=ClockDesign.defaults(ui.appearance);
-            if(lock){
+            if(freeLock()){lockDraft=copy(LockLayout.defaults());refraction=VtsTheme.DEFAULT_REFRACTION;}
+            else if(lock){
                 lockSize=1;lockWeight=400;d.lockColor=def.lockColor;
                 d.rounded=def.rounded;d.italic=def.italic;d.lockWidth=def.lockWidth;
             }else{
                 def.lockWidth=d.lockWidth;def.italic=d.italic;def.rounded=d.rounded;def.lockColor=d.lockColor;
-                d=def;
+                homeDraft=def;
             }
             build();
         });
@@ -80,17 +91,25 @@ final class ClockEditor {
         for(int i=0;i<2;i++){
             boolean next=i==1;
             targets[i]=label(next?"Блокировка":"Рабочий стол",14,-1);
-            ui.action(targets[i],()->{lock=next;build();});
+            ui.action(targets[i],()->{lock=next;visitedLock|=next;build();});
             ui.flex(switcher,targets[i],34,0);
         }
         full.addView(switcher,new LinearLayout.LayoutParams(Math.min(dp(310),ui.getResources().getDisplayMetrics().widthPixels-dp(24)),-2));
+        LinearLayout work=ui.column();
+        android.content.res.Configuration config=ui.getResources().getConfiguration();
+        boolean wide=config.screenWidthDp>config.screenHeightDp;
+        if(wide)work.setOrientation(LinearLayout.HORIZONTAL);
+        full.addView(work,new LinearLayout.LayoutParams(-1,0,1));
         FrameLayout stage=new FrameLayout(ui);
-        full.addView(stage,new LinearLayout.LayoutParams(-1,0,1.3f));
+        work.addView(stage,wide?new LinearLayout.LayoutParams(0,-1,.83f):new LinearLayout.LayoutParams(-1,0,1.3f));
         preview=new FrameLayout(ui);
         preview.setBackground(ui.shape(0xff172440,26));preview.setClipToOutline(true);
         stage.addView(preview,new FrameLayout.LayoutParams(1,1,Gravity.CENTER));
         stage.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
-            int h=Math.max(1,b-t-dp(24)),width=Math.min(r-l-dp(30),Math.round(h*.505f));
+            android.util.DisplayMetrics screen=ui.getResources().getDisplayMetrics();
+            float ratio=Math.min(screen.widthPixels,screen.heightPixels)/(float)Math.max(screen.widthPixels,screen.heightPixels);
+            int h=Math.max(1,b-t-dp(24)),width=Math.max(1,Math.min(r-l-dp(30),Math.round(h*ratio)));
+            h=Math.max(1,Math.round(width/ratio));
             preview.setLayoutParams(new FrameLayout.LayoutParams(width,h,Gravity.CENTER));
         });
         BitmapFactory.Options opts=new BitmapFactory.Options();opts.inSampleSize=4;
@@ -114,7 +133,7 @@ final class ClockEditor {
         LinearLayout sheet=ui.column();
         GradientDrawable paper=ui.shape(PAPER,0);float r=dp(32);
         paper.setCornerRadii(new float[]{r,r,r,r,0,0,0,0});sheet.setBackground(paper);
-        full.addView(sheet,new LinearLayout.LayoutParams(-1,0,1));
+        work.addView(sheet,wide?new LinearLayout.LayoutParams(0,-1,1.17f):new LinearLayout.LayoutParams(-1,0,1));
         View grip=new View(ui);grip.setBackground(ui.shape(0xffd0d2d7,6));
         LinearLayout.LayoutParams gripSize=new LinearLayout.LayoutParams(dp(38),dp(4));
         gripSize.gravity=Gravity.CENTER_HORIZONTAL;gripSize.topMargin=dp(9);sheet.addView(grip,gripSize);
@@ -129,31 +148,66 @@ final class ClockEditor {
         sp.setMargins(dp(18),dp(13),dp(18),dp(5));sheet.addView(segments,sp);
         ScrollView scroll=new ScrollView(ui);scroll.setVerticalScrollBarEnabled(false);
         sheet.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        body=ui.column();scroll.addView(body);
-        dialog.setContentView(full);
+        body=ui.column();body.setPadding(dp(18),dp(7),dp(18),dp(13));scroll.addView(body);
+        FrameLayout window=new FrameLayout(ui);window.addView(full,ui.match());
+        savingMask=new FrameLayout(ui);savingMask.setClickable(true);savingMask.setFocusableInTouchMode(true);
+        savingMask.setBackgroundColor(0x69000000);savingMask.setVisibility(View.GONE);
+        ProgressBar spinner=new ProgressBar(ui);spinner.setContentDescription("Сохранение часов");
+        savingMask.addView(spinner,new FrameLayout.LayoutParams(dp(46),dp(46),Gravity.CENTER));
+        window.addView(savingMask,ui.match());dialog.setContentView(window);
         dialog.setOnDismissListener(x->{ui.editor=null;if(ui.shortcut&&!ui.isChangingConfigurations())ui.finish();});
-    }
-    private void bodyInset(int bottom){
-        if(body!=null)body.setPadding(dp(18),dp(7),dp(18),dp(13)+bottom);
     }
     void open(){dialog.show();dialog.getWindow().setLayout(-1,-1);build();}
     void close(){dialog.setOnDismissListener(null);dialog.dismiss();}
     void state(Bundle out){
-        out.putBoolean("editing",lock);out.putString("edDial",d.encode());
+        out.putBoolean("editing",lock);out.putString("edDial",homeDraft.encode());
+        out.putBoolean("edCustom",custom);out.putBoolean("edVisited",visitedLock);
+        out.putInt("edRefraction",refraction);
+        out.putInt("edScroll",((ScrollView)body.getParent()).getScrollY());
+        if(lockDraft!=null)out.putString("edLockDial",lockDraft.encode());
         out.putInt("edWeight",lockWeight);out.putInt("edSize",lockSize);out.putInt("edTab",tab);
     }
     void restore(Bundle in){
-        d=ClockDesign.read(in.getString("edDial"),ui.appearance);
+        homeDraft=ClockDesign.read(in.getString("edDial"),ui.appearance);
+        if(in.containsKey("edLockDial"))lockDraft=ClockDesign.read(in.getString("edLockDial"),ui.appearance);
+        refraction=in.getInt("edRefraction",refraction);visitedLock=in.getBoolean("edVisited",lock);
+        custom=in.getBoolean("edCustom",custom)&&lockDraft!=null;
         lockSize=in.getInt("edSize");lockWeight=in.getInt("edWeight");tab=in.getInt("edTab");build();
+        ScrollView scroll=(ScrollView)body.getParent();
+        scroll.post(()->scroll.scrollTo(0,in.getInt("edScroll")));
     }
     private void accept(){
-        // Editing a draft must not apply its colors to the current wallpaper.
-        if(ui.shortcut||ui.isCurrentStyle()){
+        if(saving)return;
+        final ClockDesign home=copy(homeDraft),customLock=custom?copy(lockDraft):null;
+        final int size=lockSize,weight=lockWeight,style=ui.style,bend=refraction;
+        final boolean updateLock=visitedLock;
+        final String accent=ui.accentHex;
+        if(!ui.shortcut&&!ui.isCurrentStyle()){
+            ui.toast("Часы сохранятся при применении темы");
+            finish(home,customLock,size,weight);
+            return;
+        }
+        saving=true;dialog.setCancelable(false);savingMask.setVisibility(View.VISIBLE);savingMask.requestFocus();
+        new Thread(()->{
+            String error=null;
             try{
-                FirstBoot.applyClock(ui,ui.style,ui.accentHex,lockSize,lockWeight,d);
-            }catch(Exception e){ui.toast("Не удалось сохранить часы");return;}
-        }else ui.toast("Часы сохранятся при применении темы");
-        ui.dial=d;ui.clock=lockSize;ui.weight=lockWeight;ui.refresh();dialog.dismiss();
+                if(updateLock)FirstBoot.applyClock(ui,style,accent,size,weight,home,customLock,bend);
+                else FirstBoot.applyHome(ui,home);
+            }catch(SecurityException ex){
+                error=customLock!=null?"Для часов vOS нужна встроенная версия в прошивке":"Нет доступа к системным часам";
+            }catch(Exception ex){error="Не удалось сохранить часы";}
+            final String message=error;
+            ui.runOnUiThread(()->{
+                if(ui.isDestroyed()||ui.isFinishing()||!dialog.isShowing())return;
+                saving=false;dialog.setCancelable(true);savingMask.setVisibility(View.GONE);
+                if(message!=null){ui.toast(message);return;}
+                finish(home,customLock,size,weight);
+            });
+        },"vOS-clock").start();
+    }
+    private void finish(ClockDesign home,ClockDesign customLock,int size,int weight){
+        ui.dial=home;ui.lockDial=customLock;ui.lockRefraction=refraction;ui.clock=size;ui.weight=weight;
+        ui.refresh();dialog.dismiss();
     }
     static void lockStyle(TextView time,ClockDesign d,int weight,int size){
         int width=Math.min(size==0?120:151,d.lockWidth);
@@ -178,11 +232,16 @@ final class ClockEditor {
         }
         @Override protected void onDraw(Canvas c){
             pen.setStyle(Paint.Style.STROKE);
+            if(freeLock()&&moving){
+                pen.setStrokeWidth(Math.max(1,dp(.8f)));pen.setColor(0xb281bcff);
+                if(d.x==50)c.drawLine(rect.centerX(),0,rect.centerX(),getHeight(),pen);
+                if(d.y==50)c.drawLine(0,rect.centerY(),getWidth(),rect.centerY(),pen);
+            }
             pen.setColor(0x55000000);pen.setStrokeWidth(dp(2.2f));
             c.drawRoundRect(rect,dp(11),dp(11),pen);
             pen.setColor(0xeaffffff);pen.setStrokeWidth(dp(1.2f));
             c.drawRoundRect(rect,dp(11),dp(11),pen);
-            if(lock)return;
+            if(lock&&!custom)return;
             pen.setStyle(Paint.Style.FILL);
             knob(c,rect.left,rect.centerY(),ClockHandles.LEFT);
             knob(c,rect.right,rect.centerY(),ClockHandles.RIGHT);
@@ -204,10 +263,10 @@ final class ClockEditor {
     }
 
     private boolean drag(View view,MotionEvent ev){
-        if(lock)return false;
+        if(lock&&!custom)return false;
         int action=ev.getActionMasked();
         if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){
-            handles.mode=ClockHandles.MOVE;border.invalidate();return true;
+            moving=false;handles.mode=ClockHandles.MOVE;border.invalidate();return true;
         }
         int skip=action==MotionEvent.ACTION_POINTER_UP?ev.getActionIndex():-1;
         int a=skip==0?1:0,b=a+1;
@@ -219,7 +278,9 @@ final class ClockEditor {
             px=(px+ev.getX(b))/2;py=(py+ev.getY(b))/2;
         }
         if(action==MotionEvent.ACTION_MOVE){
-            handles.move(d,px,py,span);
+            moving=true;handles.move(d,px,py,span);
+            if(xBar!=null)xBar.setProgress(d.x);
+            if(yBar!=null)yBar.setProgress(d.y);
             if(widthBar!=null)widthBar.setProgress(d.width-ClockHandles.MIN_W);
             if(heightBar!=null)heightBar.setProgress(d.height-ClockHandles.MIN_H);
             position();
@@ -230,7 +291,9 @@ final class ClockEditor {
                 ClockHandles.hit(px-r.centerX(),py-r.centerY(),r.width()/2,r.height()/2,dp(17)):
                 ClockHandles.MOVE;
             int w=preview.getWidth();
-            handles.begin(d,mode,w-2*(w/26),preview.getHeight()-w,px,py,span);
+            int h=preview.getHeight();
+            if(freeLock())handles.begin(d,mode,LockLayout.usable(w,h),LockLayout.vertical(w,h),px,py,span,true);
+            else handles.begin(d,mode,w-2*(w/26),h-w,px,py,span);
             border.invalidate();
         }
         return true;
@@ -244,7 +307,12 @@ final class ClockEditor {
         if(width<=1||height<=1)return;
         date.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,width*(lock?.041f:.052f));
         int pad=width/26,top=height/15;
-        if(lock){
+        if(freeLock()){
+            Rect bounds=LockLayout.bounds(d,width,height);
+            place(date,width/13,height/19,width-width/9,width/13);
+            place(face,bounds.left,bounds.top,bounds.width(),bounds.height());
+            border.frame(bounds.left,bounds.top,bounds.width(),bounds.height());
+        }else if(lock){
             // Match the system clock region observed in portrait on Android 17.
             boolean large=lockSize==1;
             int h=large?Math.round(width*.88f):width/4;
@@ -266,27 +334,29 @@ final class ClockEditor {
         }
     }
     private void update(){
-        border.setVisibility(lock?View.GONE:View.VISIBLE);
-        face.setVisibility(lock?View.GONE:View.VISIBLE);
-        lockTime.setVisibility(lock?View.VISIBLE:View.GONE);
-        if(lock){
-            date.setTextColor(-1);
-            date.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+        boolean system=lock&&!custom;
+        border.setVisibility(system?View.GONE:View.VISIBLE);
+        face.setVisibility(system?View.GONE:View.VISIBLE);
+        lockTime.setVisibility(system?View.VISIBLE:View.GONE);
+        date.setTextColor(lock?-1:d.color);
+        date.setGravity(lock?Gravity.START|Gravity.CENTER_VERTICAL:Gravity.CENTER);
+        if(system){
             lockTime.setGravity(lockSize==1?Gravity.CENTER:Gravity.START|Gravity.CENTER_VERTICAL);
             lockTime.setFormat12Hour(lockSize==1?"hh\nmm":"h:mm");
             lockTime.setFormat24Hour(lockSize==1?"HH\nmm":"HH:mm");
             lockStyle(lockTime,d,lockWeight,lockSize);
         }else{
-            date.setTextColor(d.color);date.setGravity(Gravity.CENTER);
-            boolean glass=ui.glassEnabled&&Looks.glass(ui.appearance);
+            boolean glass=canGlass();
+            face.setRefraction(freeLock()?refraction:VtsTheme.DEFAULT_REFRACTION);
             face.configure(d,glass?wallpaper:null,glass);
         }
         position();
         for(Runnable r:updates)r.run();
     }
     private void build(){
+        d=freeLock()?lockDraft:homeDraft;
         updates.clear();body.removeAllViews();
-        widthBar=heightBar=null;handles.mode=ClockHandles.MOVE;
+        widthBar=heightBar=xBar=yBar=null;moving=false;handles.mode=ClockHandles.MOVE;
         ((ScrollView)body.getParent()).scrollTo(0,0);
         for(int i=0;i<2;i++){
             boolean active=lock==(i==1);
@@ -297,18 +367,28 @@ final class ClockEditor {
             tabs[i].setBackground(i==tab?ui.shape(-1,20):null);
             tabs[i].setSelected(i==tab);tabs[i].setTextColor(i==tab?BLUE:0xff60636b);
         }
-        if(!lock){
+        if(lock)clockSource();
+        if(!lock||custom){
             if(tab==0){
                 samples(false);
                 dimensions();
                 note("Передвигайте часы одним пальцем. Потяните за точки рамки или измените размер двумя пальцами.");
+                if(freeLock()){
+                    xBar=slider("Горизонталь",0,100,d.x,1,n->d.x=n);
+                    yBar=slider("Вертикаль",0,100,d.y,1,n->d.y=n);
+                }
             }else if(tab==1){
                 samples(true);
                 slider("Толщина",200,800,d.weight,10,n->d.weight=n);
                 dimensions();
             }else{
-                boolean glass=ui.glassEnabled&&Looks.glass(ui.appearance);
+                boolean glass=canGlass();
                 options(new String[]{"Цвет","Градиент","Стекло","Слой"},()->d.effect,n->d.effect=n,glass?-1:2);
+                if(freeLock()&&glass){
+                    SeekBar bend=slider("Рефракция",0,100,refraction,1,n->refraction=n);
+                    View row=(View)bend.getParent();
+                    updates.add(()->row.setVisibility(d.effect==2?View.VISIBLE:View.GONE));
+                }
                 slider("Плотность",20,100,d.opacity,1,n->d.opacity=n);
                 pairs();
                 colors("Часы",0);colors("Минуты",1);
@@ -333,6 +413,29 @@ final class ClockEditor {
             }
         }
         update();
+    }
+    private void clockSource(){
+        LinearLayout row=ui.row();
+        row.setBackground(ui.shape(0xffe6e8ed,22));row.setPadding(dp(3),dp(3),dp(3),dp(3));
+        ui.add(body,row,-2,0);
+        for(int i=0;i<2;i++){
+            boolean next=i==0,active=custom==next;
+            TextView choice=label(next?"Часы vOS":"Системные",14,active?-1:INK);
+            choice.setSelected(active);
+            if(active)choice.setBackground(ui.shape(BLUE,21));
+            ui.action(choice,()->{
+                if(custom==next)return;
+                if(next&&lockDraft==null)lockDraft=copy(LockLayout.defaults());
+                custom=next;build();
+            });
+            ui.flex(row,choice,40,0);
+        }
+        if(custom){
+            TextView notice=ui.txt("Часы vOS заменят фон блокировки обоями темы.",13,500,0xff264778);
+            notice.setBackground(ui.shape(0xffe7effe,14));notice.setPadding(dp(12),dp(8),dp(12),dp(8));
+            notice.setGravity(Gravity.CENTER_VERTICAL);ui.add(body,notice,-2,7);
+            ui.add(body,new View(ui),5,0);
+        }
     }
     private void dimensions(){
         widthBar=slider("Ширина",ClockHandles.MIN_W,ClockHandles.MAX_W,d.width,1,n->d.width=n);
@@ -361,9 +464,9 @@ final class ClockEditor {
             box.addView(title,new FrameLayout.LayoutParams(-1,dp(26),Gravity.BOTTOM));
             ui.action(box,()->{
                 d.lockWidth=s[0];lockWeight=s[1];d.rounded=s[2];d.italic=s[3];lockSize=s[4];
-                int x=strip.getScrollX();build();
-                View next=body.getChildAt(1);
-                next.post(()->next.scrollTo(x,0));
+                int x=strip.getScrollX(),index=body.indexOfChild(strip);build();
+                View next=body.getChildAt(index);
+                if(next!=null)next.post(()->next.scrollTo(x,0));
             });
             updates.add(()->{
                 boolean on=d.lockWidth==s[0]&&lockWeight==s[1]&&d.rounded==s[2]&&d.italic==s[3]&&lockSize==s[4];

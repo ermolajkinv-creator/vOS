@@ -8,7 +8,7 @@ import android.util.Log;
  * Wallpaper coordinates are in view pixels, even for the editor thumbnails. */
 final class DigitGlass {
     private static final String OPTICS=
-        "uniform shader wall; uniform shader field; uniform float radius;\n"+
+        "uniform shader wall; uniform shader field; uniform float radius; uniform float bend; uniform float wake;\n"+
         "uniform float2 extent; uniform float3 tint; uniform float2 strip;\n"+
         "half4 main(float2 p){\n"+
         " float2 dx=float2(radius,0.0), dy=dx.yx;\n"+
@@ -18,18 +18,21 @@ final class DigitGlass {
         " float edge=smoothstep(0.05,0.82,k); float2 uv=p/extent;\n"+
         " float t=clamp((uv.y-strip.x)*strip.y,0.0,1.0);\n"+
         " float lambert=dot(n,float2(-0.49,-0.872));\n"+
-        " float2 q=p-0.073*(p-extent*0.5)-radius*edge*3.8*n;\n"+
+        " float2 q=p-bend*(0.073*(p-extent*0.5)+radius*edge*4.25*n);\n"+
         " float3 sky=wall.eval(q).rgb;\n"+
-        " float3 rim=wall.eval(q+n*radius*7.0).rgb;\n"+
+        " float3 rim=wall.eval(q+n*radius*7.0*bend).rgb;\n"+
         " float3 bg=mix(sky,rim,edge*0.27);\n"+
         " float lum=dot(bg,float3(0.2126,0.7152,0.0722));\n"+
         " float sweep=0.5+0.5*cos(6.28*(t*0.83+uv.x*0.33-0.12));\n"+
         " float3 frost=mix(tint,tint*float3(0.80,0.915,1.0),t);\n"+
-        " float density=0.59+0.19*sweep-0.22*smoothstep(0.16,0.7,lum);\n"+
+        " float density=0.55+0.24*sweep-0.23*smoothstep(0.16,0.7,lum);\n"+
         " float3 c=mix(bg,frost,density);\n"+
         " float shine=max(lambert,0.0); float fall=max(-lambert,0.0);\n"+
-        " c+=edge*(shine*shine*0.30-0.17*fall+0.12*(rim-sky));\n"+
+        " c+=edge*(shine*shine*0.36-0.16*fall+0.23*(rim-sky));\n"+
         " c+=float3(0.075,0.095,0.108)*sweep*sweep*(1.0-lum);\n"+
+        " float line=abs(uv.x*0.78+uv.y*0.22-(wake*1.5-0.25));\n"+
+        " float glint=(1.0-smoothstep(0.0,0.20,line))*(0.11+edge*0.25);\n"+
+        " c+=float3(0.84,0.94,1.0)*glint;\n"+
         " return half4(clamp(c,0.0,1.0),1.0);\n"+
         "}";
 
@@ -87,11 +90,13 @@ final class DigitGlass {
             shader.setInputShader("field",relief);
         }
     }
-    void light(BitmapShader wall,int hour,int minute,boolean stacked){
+    void light(BitmapShader wall,int hour,int minute,boolean stacked,float bend,float wake){
         for(int i=0;i<2;i++){
             int ink=i==0?hour:minute;
             RuntimeShader shader=shaders[i];
             shader.setInputShader("wall",wall);
+            shader.setFloatUniform("bend",bend);
+            shader.setFloatUniform("wake",wake);
             shader.setFloatUniform("tint",Color.red(ink)/255f,Color.green(ink)/255f,Color.blue(ink)/255f);
             shader.setFloatUniform("strip",stacked?.518f*i:0,stacked?1/.482f:1);
         }

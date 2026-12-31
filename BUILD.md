@@ -19,7 +19,7 @@
   set -e
   test -f tools/rebuild.sh
   test -s art/bootanimation.zip
-  for tool in bash python java javac openssl avbtool bsdtar brotli unzip curl \
+  for tool in bash python java javac openssl avbtool bsdtar brotli unzip curl base64 \
     debugfs e2fsck resize2fs sha256sum cmp cp find
   do
     if ! command -v "$tool" >/dev/null
@@ -35,7 +35,7 @@
 
 ### Инструменты
 
-Этот блок загружает Android SDK Build-Tools 35.0.0, Android SDK Platform 35 ревизии 2 и avbroot 3.41.1. Он проверяет SHA-256 архивов до распаковки. Запустите его один раз в новой копии проекта.
+Этот блок загружает Android SDK Build-Tools 35.0.0, Android SDK Platform 35 ревизии 2, системный SDK 35 и avbroot 3.41.1. Он проверяет SHA-256 архивов до распаковки. Запустите его один раз в новой копии проекта.
 
 ```bash
 (
@@ -46,7 +46,11 @@
   curl -fL --retry 3 "$sdk/platform-35_r02.zip" -o platform.zip
   curl -fL --retry 3 -o avbroot.zip \
     https://github.com/chenxiaolong/avbroot/releases/download/v3.41.1/avbroot-3.41.1-x86_64-unknown-linux-gnu.zip
+  mkdir -p android-system-35
+  curl -fsSL --retry 3 'https://android.googlesource.com/platform/prebuilts/sdk/+/refs/heads/android17-release/35/system/android.jar?format=TEXT' \
+    | base64 -d > android-system-35/android.jar
   sha256sum --check <<'HASHES'
+ec648d55442d0a4b465c129ce124200a6ca7ce25351beacb96047739114058e4  android-system-35/android.jar
 bd3a4966912eb8b30ed0d00b0cda6b6543b949d5ffe00bea54c04c81e1561d88  build-tools.zip
 0988cacad01b38a18a47bac14a0695f246bc76c1b06c0eeb8eb0dc825ab0c8e0  platform.zip
 caff9f4e0cf35a10d5df4672b2f62b406b4328846a32ea8126bf57a71e440bc4  avbroot.zip
@@ -61,6 +65,8 @@ HASHES
 ```
 
 Сохраните имена каталогов из ZIP. Скрипты ожидают Build-Tools в `.build/android-15/`, а платформу SDK в `.build/android-35/`.
+
+Для установки обоев только на экран блокировки Studio использует системный метод `setWallpaperComponentWithFlags`. Локальная сборка берёт системные заголовки из `.build/android-system-35/android.jar`, а Soong использует `system_current`. В образе Studio размещена в `product/priv-app`. Файл [privapp-permissions-vOS.xml](src/privapp-permissions-vOS.xml) разрешает доступ к системным настройкам и выбор компонента живых обоев. При установке APK как обычного приложения эти функции недоступны.
 
 ### Исходные архивы
 
@@ -123,7 +129,7 @@ python3 art/boot.py --preview
 Сохраните нужные прежние сборки отдельно. Скрипт перезаписывает одноимённые файлы в `work/`, `out/` и `reports/`. Все три исходных архива должны находиться на месте. Скрипт сам создаёт `work/`, `out/`, `reports/` и `.keys/`. Загрузка файлов в него не входит.
 
 ```bash
-unset PYTHONOPTIMIZE VOS_BUILD_TOOLS VOS_PLATFORM
+unset PYTHONOPTIMIZE VOS_BUILD_TOOLS VOS_PLATFORM VOS_SYSTEM_PLATFORM
 bash tools/rebuild.sh
 ```
 

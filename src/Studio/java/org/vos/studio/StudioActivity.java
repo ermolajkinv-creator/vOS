@@ -15,7 +15,8 @@ import java.util.*;
 
 public class StudioActivity extends GlassActivity {
     int columns,clock,weight;
-    ClockDesign dial;
+    ClockDesign dial,lockDial;
+    int lockRefraction;
     StyleGallery gallery;
     LinearLayout level,finishRow;
     TextView liquid,matte;
@@ -34,11 +35,13 @@ public class StudioActivity extends GlassActivity {
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
         dial=ClockDesign.read(Settings.Secure.getString(getContentResolver(),"vos_dial"),appearance);
+        lockDial=LockState.current(this);
+        lockRefraction=LockState.refraction(this);
         shortcut=getIntent().getBooleanExtra("org.vos.editClock",false);
         weight=clamp(FirstBoot.read(this,"vos_clock_weight",400),200,800)/50*50;
         themeName=getSharedPreferences("studio",0).getString("theme-name",FirstBoot.NAMES[style]);
         columns=clamp(FirstBoot.read(this,"vos_columns",4),4,6);
-        clock=clamp(FirstBoot.read(this,"lockscreen_use_double_line_clock",1),0,1);
+        clock=clamp(FirstBoot.read(this,lockDial==null?"lockscreen_use_double_line_clock":"vos_lock_size",1),0,1);
         LinearLayout head=row();flex(head,txt("Темы",29,600,white),-2,0);
         TextView browse=pill("Магазин",()->store.show());
         browse.setTextSize(14);
@@ -159,11 +162,13 @@ public class StudioActivity extends GlassActivity {
         out.putInt("scroll",scroll.getScrollY());store.saveState(out);
     }
     VtsTheme current(String name)throws java.io.IOException{
-        return new VtsTheme(name,accentHex,style,amount,columns,clock,weight,themed.isChecked(),glassEnabled).customize(appearance,dial.encode()).frost(frosted);
+        return new VtsTheme(name,accentHex,style,amount,columns,clock,weight,themed.isChecked(),glassEnabled).customize(appearance,dial.encode()).lock(lockDial==null?null:lockDial.encode()).refraction(lockRefraction).frost(frosted);
     }
     void preview(VtsTheme theme,boolean show){
         style=theme.wallpaper;accentHex=theme.accent;themeName=theme.name;
         appearance=theme.appearance;dial=ClockDesign.read(theme.dial,appearance);
+        lockRefraction=theme.lockRefraction;
+        lockDial=theme.lockDial==null?null:ClockDesign.read(theme.lockDial,0);
         frosted=theme.frosted;glassEnabled=theme.glassEnabled;
         columns=theme.columns;clock=theme.clock;weight=theme.weight;amount=theme.glass;
         glass.setProgress(amount);
@@ -181,8 +186,9 @@ public class StudioActivity extends GlassActivity {
     }
     void refresh(){
         backdrop();
+        lock.setText(lockDial==null?"Заменить обои блокировки":"Обои блокировки и часы vOS");
         restoring=true;glassSwitch.setChecked(glassEnabled);restoring=false;
-        boolean material=Looks.glass(appearance);
+        boolean material=Looks.glass(appearance)||lockDial!=null;
         level.setVisibility(material?View.VISIBLE:View.GONE);
         select(liquid,!frosted);select(matte,frosted);
         finishRow.setVisibility(material&&glassEnabled?View.VISIBLE:View.GONE);
@@ -200,15 +206,19 @@ public class StudioActivity extends GlassActivity {
         if(busy)return;
         busy=true;apply.setEnabled(false);apply.setText("Применяем…");
         boolean h=home.isChecked(),l=lock.isChecked();
-        int i=style,a=amount,c=columns,k=clock,w=weight,mode=appearance;
+        int i=style,a=amount,c=columns,k=clock,w=weight,mode=appearance,bend=lockRefraction;
         ClockDesign copy=ClockDesign.read(dial.encode(),mode);
+        ClockDesign lockCopy=lockDial==null?null:ClockDesign.read(lockDial.encode(),0);
         String rgb=accentHex,name=themeName;
         boolean icons=themed.isChecked(),enabled=glassEnabled,mat=frosted;glassSwitch.setEnabled(false);
         new Thread(()->{
             String msg;
             try{
-                FirstBoot.apply(this,i,a,c,k,w,h,l,rgb,icons,enabled,mat,mode,copy);
+                FirstBoot.apply(this,i,a,c,k,w,h,l,rgb,icons,enabled,mat,mode,copy,lockCopy,bend);
                 getSharedPreferences("studio",0).edit().putString("theme-name",name).apply();
+                if(!l)runOnUiThread(()->{
+                    lockDial=LockState.current(this);lockRefraction=LockState.refraction(this);refresh();
+                });
                 msg="Тема «"+name+"» применена";
             }
             catch(SecurityException e){msg="Для системной темы нужна встроенная версия vOS";}

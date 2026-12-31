@@ -9,5 +9,7 @@
   "weight": 400,
   "themedIcons": true,
   "glassEnabled": true,
-  "dial": "1,1,2,100,360,82,73,50,8,FFFFFF,FFFFFF,35,0,0,E6F9FF"
+  "dial": "1,1,2,100,360,82,73,50,8,FFFFFF,FFFFFF,35,0,0,E6F9FF",
+  "lockDial": "1,1,2,100,360,85,75,50,12,FFFFFF,FFFFFF,35,0,0,E6F9FF",
+  "lockRefraction": 86
 }

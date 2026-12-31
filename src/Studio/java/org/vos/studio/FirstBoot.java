@@ -11,9 +11,9 @@ import org.json.JSONArray;
 import java.io.InputStream;
 
 public class FirstBoot extends BroadcastReceiver {
-    static final int[] WALL={R.drawable.wall0,R.drawable.wall1,R.drawable.wall2,R.drawable.wall3,R.drawable.wall4,R.drawable.wall5,R.drawable.wall6,R.drawable.wall7};
-    static final String[] NAMES={"Лазурь","Персик","Мята","Ирис","Графит","Сияние","Мозаика","Точки"};
-    static final String[] COLORS={"3979FF","FA6856","009D86","8861FC","737F91","397CFF","B19AFF","E53D38"};
+    static final int[] WALL={R.drawable.wall0,R.drawable.wall1,R.drawable.wall2,R.drawable.wall3,R.drawable.wall4,R.drawable.wall5,R.drawable.wall6,R.drawable.wall7,R.drawable.wall8,R.drawable.wall9,R.drawable.wall10,R.drawable.wall11};
+    static final String[] NAMES={"Лазурь","Персик","Мята","Ирис","Графит","Сияние","Мозаика","Точки","Неон","Бумага","Аркада","Шёлк"};
+    static final String[] COLORS={"3979FF","FA6856","009D86","8861FC","737F91","397CFF","B19AFF","E53D38","3DF4ED","C58D54","9CF54A","F291AD"};
     static final String THEME="theme_customization_overlay_packages";
     static int read(Context c,String key,int fallback){
         try{return Settings.Secure.getInt(c.getContentResolver(),key,fallback);}
@@ -52,7 +52,7 @@ public class FirstBoot extends BroadcastReceiver {
         try{j=new JSONObject(raw);}catch(Exception e){j=new JSONObject();}
         String p="android.theme.customization.";
         j.put(p+"system_palette",rgb).put(p+"accent_color",rgb)
-            .put(p+"theme_style",mode==2||i==4&&rgb.equals(COLORS[4])?"MONOCHROMATIC":mode==1?"EXPRESSIVE":"VIBRANT")
+            .put(p+"theme_style",mode==2||i==4&&rgb.equals(COLORS[4])?"MONOCHROMATIC":mode==1?"EXPRESSIVE":mode==4?"TONAL_SPOT":mode==6?"FRUIT_SALAD":"VIBRANT")
             .put(p+"color_source","preset").put("_applied_timestamp",System.currentTimeMillis());
         j.remove(p+"color_index"); j.remove(p+"color_both");
         if(!Settings.Secure.putString(r,THEME,j.toString()))throw new SecurityException(THEME);
@@ -72,7 +72,7 @@ public class FirstBoot extends BroadcastReceiver {
         if(!Settings.Secure.putString(r,"vos_dial",dial.encode()))throw new SecurityException("vos_dial");
         put(c,"lockscreen_use_double_line_clock",clock);
         if(android.os.Build.VERSION.SDK_INT>=36){
-            int[] colors={0xffe6f4ff,0xffffeadb,0xffdbffed,0xfff4e3ff,0xfff2f4fb,0xffe6f9ff,0xffffe2bf,0xffeeeeee};
+            int[] colors={0xffe6f4ff,0xffffeadb,0xffdbffed,0xfff4e3ff,0xfff2f4fb,0xffe6f9ff,0xffffe2bf,0xffeeeeee,0xff99fff4,0xffffdfbc,0xffccff8b,0xffffc3d6};
             if(!rgb.equals(COLORS[i])){
                 int color=Color.parseColor(accent);
                 colors[i]=Color.rgb(204+Color.red(color)/5,204+Color.green(color)/5,204+Color.blue(color)/5);

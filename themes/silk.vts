@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "name": "Шёлк",
+  "accent": "#F291AD",
+  "wallpaper": 11,
+  "glass": 75,
+  "columns": 4,
+  "clock": 1,
+  "weight": 400,
+  "themedIcons": true,
+  "glassEnabled": true,
+  "appearance": 6,
+  "dial": "3,2,1,100,400,52,64,50,18,FFF4E3,FFACCB,82,1,1,FFC3D6"
+}

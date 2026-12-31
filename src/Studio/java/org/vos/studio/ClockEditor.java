@@ -1,5 +1,7 @@
 package org.vos.studio;
 
+import org.vos.glass.Looks;
+
 import android.app.Dialog;
 import android.content.res.ColorStateList;
 import android.graphics.*;
@@ -143,9 +145,12 @@ final class ClockEditor {
         lockSize=in.getInt("edSize");lockWeight=in.getInt("edWeight");tab=in.getInt("edTab");build();
     }
     private void accept(){
-        try{
-            FirstBoot.applyClock(ui,ui.style,ui.accentHex,lockSize,lockWeight,d);
-        }catch(Exception e){ui.toast("Не удалось сохранить часы");return;}
+        // Editing a draft must not apply its colors to the current wallpaper.
+        if(ui.shortcut||ui.isCurrentStyle()){
+            try{
+                FirstBoot.applyClock(ui,ui.style,ui.accentHex,lockSize,lockWeight,d);
+            }catch(Exception e){ui.toast("Не удалось сохранить часы");return;}
+        }else ui.toast("Часы сохранятся при применении темы");
         ui.dial=d;ui.clock=lockSize;ui.weight=lockWeight;ui.refresh();dialog.dismiss();
     }
     static void lockStyle(TextClock time,ClockDesign d,int weight,int size){
@@ -210,7 +215,7 @@ final class ClockEditor {
             lockStyle(lockTime,d,lockWeight,lockSize);
         }else{
             date.setTextColor(d.color);
-            boolean glass=ui.glassEnabled&&ui.appearance==0;
+            boolean glass=ui.glassEnabled&&Looks.glass(ui.appearance);
             face.configure(d,glass?wallpaper:null,glass);
         }
         position();
@@ -240,7 +245,7 @@ final class ClockEditor {
                 slider("Ширина",25,96,d.width,1,n->d.width=n);
                 slider("Высота",8,75,d.height,1,n->d.height=n);
             }else{
-                boolean glass=ui.glassEnabled&&ui.appearance==0;
+                boolean glass=ui.glassEnabled&&Looks.glass(ui.appearance);
                 options(new String[]{"Цвет","Градиент","Стекло","Слой"},()->d.effect,n->d.effect=n,glass?-1:2);
                 slider("Плотность",20,100,d.opacity,1,n->d.opacity=n);
                 colors("Часы",0);colors("Минуты",1);
@@ -270,12 +275,12 @@ final class ClockEditor {
         t.setGravity(Gravity.CENTER);ui.add(body,t,-2,6);
     }
     private void samples(boolean fonts){
-        String[] names=fonts?new String[]{"Гротеск","Узкий","С засечками","Моно","Круглый","Точки"}:
+        String[] names=fonts?new String[]{"Гротеск","Узкий","С засечками","Моно","Круглый","Точки","Пиксели","Сегменты"}:
             new String[]{"Классика","Вытянутые","Широкие","В два ряда","Антиква","Сдвиг"};
         HorizontalScrollView scroller=new HorizontalScrollView(ui);
         scroller.setHorizontalScrollBarEnabled(false);
         LinearLayout row=ui.row();scroller.addView(row);ui.add(body,scroller,84,0);
-        for(int i=0;i<6;i++){
+        for(int i=0;i<names.length;i++){
             int n=i;
             FrameLayout box=new FrameLayout(ui);
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(78),dp(82));
@@ -339,6 +344,25 @@ final class ClockEditor {
         HorizontalScrollView scroller=new HorizontalScrollView(ui);
         scroller.setHorizontalScrollBarEnabled(false);
         LinearLayout row=ui.row();scroller.addView(row);ui.flex(line,scroller,46,0);
+        TextView custom=label("+",23,Color.WHITE);
+        custom.setShadowLayer(dp(2),0,1,0x99000000);
+        custom.setContentDescription(name+" • свой цвет");
+        LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(dp(36),dp(36));cp.rightMargin=dp(8);
+        row.addView(custom,cp);
+        ui.action(custom,()->ColorPicker.show(ui,name,part==0?d.color:part==1?d.minuteColor:d.lockColor,rgb->{
+            if(part==0)d.color=rgb;else if(part==1)d.minuteColor=rgb;else d.lockColor=rgb;
+            update();
+        }));
+        updates.add(()->{
+            int current=part==0?d.color:part==1?d.minuteColor:d.lockColor;
+            boolean found=false;
+            for(int option:SWATCHES)if(current==option)found=true;
+            GradientDrawable bg=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[]{0xffff7e5d,0xffbc53ea,0xff527aff,0xff48d9b8});
+            bg.setShape(GradientDrawable.OVAL);
+            if(!found){bg.setColor(current);bg.setStroke(dp(3),BLUE);}
+            custom.setBackground(bg);
+        });
         for(int rgb:SWATCHES){
             View circle=new View(ui);
             circle.setContentDescription(name+" #"+ClockDesign.hex(rgb));

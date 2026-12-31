@@ -1,5 +1,7 @@
 package org.vos.studio;
 
+import org.vos.glass.Looks;
+
 import android.app.*;
 import org.vos.glass.SoftGlass;
 import android.content.*;
@@ -16,7 +18,7 @@ import java.util.*;
 
 abstract class GlassActivity extends Activity {
     int style,amount,accent,appearance;
-    boolean glassEnabled,frosted;
+    boolean glassEnabled,frosted,fromStudio;
     String accentHex;
     final SoftGlass.Scene light=new SoftGlass.Scene();
     @Override public boolean dispatchTouchEvent(MotionEvent event){
@@ -32,10 +34,18 @@ abstract class GlassActivity extends Activity {
     int clamp(int x,int a,int b){return Math.max(a,Math.min(x,b));}
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
-        appearance=clamp(FirstBoot.read(this,"vos_appearance",0),0,2);
+        appearance=clamp(FirstBoot.read(this,"vos_appearance",0),0,Looks.COUNT-1);
         frosted=FirstBoot.read(this,"vos_frosted",0)!=0;
         glassEnabled=FirstBoot.read(this,"vos_glass_enabled",1)!=0;
         style=FirstBoot.style(this);amount=clamp(FirstBoot.read(this,"vos_glass",75),0,100);
+        if(this instanceof ControlActivity && new ComponentName(this,StudioActivity.class).equals(getCallingActivity())){
+            String raw=getIntent().getStringExtra("org.vos.styleDraft");
+            if(raw!=null)try{
+                VtsTheme draft=VtsTheme.parse(raw);
+                appearance=draft.appearance;style=draft.wallpaper;accentHex=draft.accent;
+                amount=draft.glass;frosted=draft.frosted;glassEnabled=draft.glassEnabled;fromStudio=true;
+            }catch(java.io.IOException ignored){}
+        }
         getWindow().setDecorFitsSystemWindows(false);
         getWindow().setNavigationBarContrastEnforced(false);
         root=new FrameLayout(this);
@@ -56,7 +66,7 @@ abstract class GlassActivity extends Activity {
             int margin=Math.max(dp(20),(getResources().getDisplayMetrics().widthPixels-dp(470))/2);
             if(this instanceof ControlActivity)
                 margin=Math.max(margin,Math.round((getResources().getDisplayMetrics().widthPixels-cut.left-cut.right)*.084f));
-            scroll.setPadding(cut.left,cut.top,cut.right,cut.bottom);
+            scroll.setPadding(cut.left,cut.top,cut.right,this instanceof StudioActivity?0:cut.bottom);
             scroll.setClipToPadding(true);
             int gap=this instanceof ControlActivity?clamp(getResources().getConfiguration().screenHeightDp/14-24,12,appearance==1?23:44):18;
             page.setPadding(margin,dp(gap),margin,dp(20));
@@ -76,11 +86,11 @@ abstract class GlassActivity extends Activity {
         if(accentHex==null)accentHex=FirstBoot.accent(this,style);
         accent=Color.parseColor(accentHex);
         light.style(appearance,accent);light.frosted(frosted);
-        if(!glassEnabled||appearance!=0){
+        if(!glassEnabled||!Looks.glass(appearance)){
             light.solid();blurPasses=-1;middle=null;
             back.setImageDrawable(null);
-            back.setBackgroundColor(appearance==2?0xff050505:appearance==1?
-                Color.rgb(9+Color.red(accent)/14,9+Color.green(accent)/14,9+Color.blue(accent)/14):0xff171f32);return;
+            back.setBackgroundColor(appearance==1?
+                Color.rgb(9+Color.red(accent)/14,9+Color.green(accent)/14,9+Color.blue(accent)/14):Looks.base(appearance));return;
         }
         back.setBackgroundColor(Color.TRANSPARENT);
         int passes=frosted?35-amount/5:Math.max(1,11-amount/9);

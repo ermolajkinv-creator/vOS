@@ -47,7 +47,8 @@ final class ControlGrid {
             v=ui.icon(icon,title,26,run);
             v.setTooltipText(title);
             int p=ui.dp((side-26)*.5f);
-            v.setPadding(p,p,p,p);ui.lens(v,40,0);
+            v.setPadding(p,p,p,p);ui.lens(v,ui.corners(40),0);
+            if(ui.appearance>=3)v.setColorFilter(ui.bright());
             tiles.put(id,v);
         }
         buttons.put(id,v);icons.put(id,icon);return v;
@@ -158,7 +159,8 @@ final class ControlGrid {
             dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
             LinearLayout sheet=ui.column();
             int base=ui.appearance==0?0xff1a2336:ui.appearance==1?ui.ink():0xff131313;
-            sheet.setBackground(ui.shape(base,ui.appearance==2?18:28));
+            if(ui.appearance>=3)base=ui.foreground();
+            sheet.setBackground(ui.shape(base,ui.corners(ui.appearance==2?18:28)));
             sheet.setPadding(ui.dp(14),ui.dp(16),ui.dp(14),ui.dp(12));
             LinearLayout header=ui.row();
             ui.flex(header,ui.txt("Кнопки шторки",19,620,ui.white),-2,4);
@@ -180,8 +182,8 @@ final class ControlGrid {
                 preferences.edit().putString(KEY,String.join(",",order)).apply();
                 render();dialog.dismiss();
             });
-            done.setTextColor(ui.appearance==2?0xff000000:0xff162134);
-            done.setBackground(ui.shape(ui.appearance==1?ui.pastel():ui.white,24));
+            done.setTextColor(ui.appearance>=3?ui.foreground():ui.appearance==2?0xff000000:0xff162134);
+            done.setBackground(ui.shape(ui.appearance==1?ui.pastel():ui.bright(),ui.corners(24)));
             ui.flex(footer,done,46,8);ui.add(sheet,footer,-2,0);
             draw();
             dialog.setContentView(sheet);
@@ -199,7 +201,7 @@ final class ControlGrid {
                 t.setSingleLine(true);t.setEllipsize(TextUtils.TruncateAt.END);
                 t.setAutoSizeTextTypeUniformWithConfiguration(10,15,1,2);
             }
-            t.setBackground(ui.shape(0x20ffffff,24));ui.action(t,action);return t;
+            t.setBackground(ui.shape(0x20ffffff,ui.corners(24)));ui.action(t,action);return t;
         }
         void draw(){
             list.removeAllViews();
@@ -244,6 +246,7 @@ final class ControlGrid {
         void button(LinearLayout row,int icon,String name,boolean enabled,Runnable click){
             ImageView v=ui.icon(icon,name,21,click);v.setTooltipText(name);
             if(icon==R.drawable.ic_qs_remove&&ui.appearance==2)v.setColorFilter(ui.accent);
+            if(icon==R.drawable.ic_qs_add&&ui.appearance>=3)v.setColorFilter(ui.bright());
             if(icon==R.drawable.ic_qs_add&&ui.appearance==1)v.setColorFilter(ui.pastel());
             v.setEnabled(enabled);v.setAlpha(enabled?1f:.22f);
             row.addView(v,ui.dp(44),ui.dp(44));

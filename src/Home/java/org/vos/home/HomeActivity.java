@@ -2,6 +2,7 @@ package org.vos.home;
 
 import android.app.Activity;
 import org.vos.glass.SoftGlass;
+import org.vos.glass.Looks;
 import org.vos.glass.ClockDesign;
 import org.vos.glass.ClockFace;
 import android.app.AlertDialog;
@@ -44,6 +45,8 @@ public final class HomeActivity extends Activity {
     private final DrawerAdapter adapter = new DrawerAdapter();
     private SharedPreferences prefs;
     private Apps apps;
+    private IconStyle icons, restoreIcons;
+    private IconEditor iconEditor;
     private LauncherApps launcher;
     private FrameLayout root;
     private LinearLayout home, drawer, pins, dock, header, middle;
@@ -112,7 +115,7 @@ public final class HomeActivity extends Activity {
         t.setShadowLayer(dp(4), 0, dp(1), 0x90000000);
     }
     private void glass(View v, int radius, boolean panel) {
-        if(panel&&!glassEnabled)v.setBackgroundColor(appearance==2?0xff090909:0xff172236);
+        if(panel&&!glassEnabled)v.setBackgroundColor(IconStyle.PANELS[appearance]);
         else if(panel&&!frosted)v.setBackground(new Glass(v,lens,Math.max(style,0),strength,dp(radius),true));
         else v.setBackground(new SoftGlass(v,light,dp(radius),0));
     }
@@ -127,7 +130,13 @@ public final class HomeActivity extends Activity {
         if (state != null) restoreFolderId = state.getString("activeFolder");
         prefs = getSharedPreferences("layout",MODE_PRIVATE);
         launcher = getSystemService(LauncherApps.class);
-        apps = new Apps(this, dp(58));
+        icons = new IconStyle(prefs.getInt("iconScale",100),prefs.getInt("iconShape",IconStyle.AUTO),
+                prefs.getBoolean("labels",true));
+        if (state!=null && state.containsKey("draftScale"))
+            restoreIcons = new IconStyle(state.getInt("draftScale"),state.getInt("draftShape"),
+                    state.getBoolean("draftLabels"));
+        apps = new Apps(this, dp(64));
+        apps.setShape(icons.shape);
         getWindow().setDecorFitsSystemWindows(false);
         root = new FrameLayout(this);
         root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
@@ -165,12 +174,12 @@ public final class HomeActivity extends Activity {
     }
 
     private void pullTheme() {
-        int next = setting(KEYS[0],0,0,7);
+        int next = setting(KEYS[0],0,0,IconStyle.SEEDS.length-1);
         int glass = setting(KEYS[1],75,0,100);
         int count = setting(KEYS[2],4,4,6);
-        int mode=setting("vos_appearance",0,0,2);
+        int mode=setting("vos_appearance",0,0,IconStyle.PANELS.length-1);
         String code=null;
-        int seed=0xff3979ff;
+        int seed=IconStyle.SEEDS[next];
         try{
             code=Settings.Secure.getString(getContentResolver(),"vos_dial");
             String hex=Settings.Secure.getString(getContentResolver(),"vos_accent");
@@ -181,7 +190,7 @@ public final class HomeActivity extends Activity {
         appearance=mode;recipe=code;accent=seed;
         design=ClockDesign.read(code,mode);
         boolean colorsChanged = apps.updatePalette(next, setting("vos_themed_icons",1,0,1)==1,mode);
-        boolean enabled=mode==0&&setting("vos_glass_enabled",1,0,1)!=0;
+        boolean enabled=Looks.glass(mode)&&setting("vos_glass_enabled",1,0,1)!=0;
         if (!changed && glassEnabled==enabled && !colorsChanged && style == next && glass == strength && columns == count) return;
         boolean reloadLens=enabled && (!glassEnabled||style!=next||frost!=frosted);
         frosted=frost;
@@ -267,6 +276,12 @@ public final class HomeActivity extends Activity {
 
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
+        if (iconEditor!=null && iconEditor.owner.isShowing()) {
+            IconStyle draft=iconEditor.current();
+            out.putInt("draftScale",draft.scale);
+            out.putInt("draftShape",draft.shape);
+            out.putBoolean("draftLabels",draft.labels);
+        }
         if (sheet != null && sheet.isShowing() && openFolderId != null)
             out.putString("activeFolder", openFolderId);
     }
@@ -304,6 +319,13 @@ public final class HomeActivity extends Activity {
                 }
                 displayPins();
                 adapter.filter(search.getText().toString());
+                if (restoreIcons!=null) {
+                    IconStyle saved=restoreIcons;
+                    restoreIcons=null;
+                    root.post(() -> {
+                        if (!isDestroyed() && !isFinishing() && started) editIcons(saved);
+                    });
+                }
                 String reopen = restoreFolderId != null ? restoreFolderId :
                         sheet != null && sheet.isShowing() ? openFolderId : null;
                 restoreFolderId = null;
@@ -403,17 +425,21 @@ public final class HomeActivity extends Activity {
         dial.setLayoutParams(lp(MATCH,dh,0));
         calendar.setGravity(Gravity.CENTER_HORIZONTAL);
         calendar.setTextSize(usable*design.width/100<dp(180)?12:16);
-        calendar.setTypeface(appearance==2?Typeface.MONOSPACE:Typeface.DEFAULT);
+        calendar.setTypeface(appearance==2||appearance==5?Typeface.MONOSPACE:Typeface.DEFAULT);
         calendar.setTextColor(design.color);
         calendar.setPadding(0,0,0,dp(6));
         controls.setVisibility(View.GONE);
     }
 
     private int iconSize(int cells, boolean inDock) {
+        return iconSize(cells,inDock,icons.scale);
+    }
+
+    private int iconSize(int cells, boolean inDock, int percent) {
         int usable = width > 0 ? width : getResources().getDisplayMetrics().widthPixels;
         usable = Math.min(dp(520),usable-2*side-dp(32));
         int preferred = compact ? dp(43) : dp(inDock?55:54);
-        return Math.max(dp(30),Math.min(preferred,usable/cells-dp(11)));
+        return IconStyle.pixels(usable/cells,preferred,getResources().getDisplayMetrics().density,percent);
     }
 
     private void displayPins() {
@@ -443,8 +469,9 @@ public final class HomeActivity extends Activity {
         @Override protected void onMeasure(int widthSpec, int heightSpec) {
             int w = MeasureSpec.getSize(widthSpec), lines = 0;
             line = iconSize(columns,false) + dp(compact ? 8 : 14);
-            if (prefs.getBoolean("labels",true)) line += dp(9) + Math.round(
+            if (icons.labels) line += dp(9) + Math.round(
                     TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP,16,getResources().getDisplayMetrics()));
+            line = Math.max(line,dp(48));
             for (int i=0; i<getChildCount(); i++) {
                 View child = getChildAt(i);
                 HomeOrder.Slot slot = (HomeOrder.Slot)child.getTag();
@@ -533,6 +560,7 @@ public final class HomeActivity extends Activity {
             setGravity(Gravity.CENTER);
             setPadding(dp(1),dp(compact?4:7),dp(1),dp(compact?4:7));
             int size = iconSize(inDock?HomeOrder.DOCK_LIMIT:columns,inDock);
+            setMinimumHeight(dp(48));
             icon = new ImageView(HomeActivity.this);
             icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
             addView(icon,size,size);
@@ -551,7 +579,14 @@ public final class HomeActivity extends Activity {
             entry = app;
             pinKey = app.key;
             label.setText(app.name);
-            if (getParent() == null && !prefs.getBoolean("labels",true)) label.setVisibility(GONE);
+            label.setVisibility(icons.labels ? VISIBLE : GONE);
+            // GridView can recycle a cell across a scale or column change.
+            int size=iconSize(inDock?HomeOrder.DOCK_LIMIT:columns,inDock);
+            ViewGroup.LayoutParams lp=icon.getLayoutParams();
+            if (lp.width!=size) {
+                lp.width=lp.height=size;
+                icon.setLayoutParams(lp);
+            }
             setContentDescription(app.name);
             setAlpha(swapKey != null && !swapKey.equals(entry.key) ? .6f : 1f);
             Bitmap ready = apps.cached(app);
@@ -603,7 +638,7 @@ public final class HomeActivity extends Activity {
         cell.pinKey = f.id;
         cell.removeView(cell.icon);
         cell.label.setText(f.name);
-        cell.label.setVisibility(prefs.getBoolean("labels",true) ? View.VISIBLE : View.GONE);
+        cell.label.setVisibility(icons.labels ? View.VISIBLE : View.GONE);
         cell.setContentDescription(f.name + ", " + getString(R.string.folder) + ", " +
                 f.members.size() + ", " + format.label());
         cell.setAlpha(swapKey != null && !swapKey.equals(f.id) ? .6f : 1f);
@@ -1225,19 +1260,256 @@ public final class HomeActivity extends Activity {
         body.addView(item,MATCH,WRAP);
     }
 
+    private void saveIcons(IconStyle value) {
+        icons=value;
+        prefs.edit().putInt("iconScale",value.scale).putInt("iconShape",value.shape)
+                .putBoolean("labels",value.labels).apply();
+        apps.setShape(value.shape);
+        displayPins();
+        adapter.notifyDataSetChanged();
+        motion.enter(pins,6,.975f,285);
+        motion.enter(dock,7,.965f,310);
+    }
+
+    private void editIcons(IconStyle start) {
+        iconEditor=new IconEditor(start);
+    }
+
+    /** Preview three real app icons without mutating the desktop cache. */
+    private final class IconEditor {
+        final Dialog owner;
+        final LinearLayout body;
+        final ArrayList<Apps.Entry> examples=new ArrayList<>();
+        final ImageView[] images=new ImageView[3];
+        final TextView[] captions=new TextView[3];
+        final LinearLayout[] shapes=new LinearLayout[4];
+        final Bitmap[][] rendered=new Bitmap[4][3];
+        final boolean[] requested=new boolean[4];
+        final SeekBar slider=new SeekBar(HomeActivity.this);
+        final Switch labels=new Switch(HomeActivity.this);
+        final TextView percent=text("",16,true);
+        int selected;
+
+        IconEditor(IconStyle start) {
+            body=menu(getString(R.string.icon_style));
+            owner=sheet;
+            owner.setOnDismissListener(d -> { if (iconEditor==this) iconEditor=null; });
+            for (String key : order.home) addExample(installed.get(key));
+            for (String key : order.dock) addExample(installed.get(key));
+            for (Apps.Entry app : installed.values()) {
+                if (examples.size()==3) break;
+                addExample(app);
+            }
+            preview();
+            LinearLayout labelRow=row(true);
+            labelRow.setGravity(Gravity.CENTER_VERTICAL);
+            labelRow.setPadding(dp(9),dp(17),dp(9),0);
+            labelRow.addView(text(getString(R.string.icon_size),16,true),lp(0,WRAP,1));
+            percent.setTypeface(Typeface.MONOSPACE);
+            labelRow.addView(percent,WRAP,WRAP);
+            body.addView(labelRow,MATCH,WRAP);
+            slider.setMin(IconStyle.MIN);
+            slider.setMax(IconStyle.MAX);
+            slider.setContentDescription(getString(R.string.icon_size));
+            slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                public void onProgressChanged(SeekBar s,int progress,boolean user) { updatePreview(); }
+                public void onStartTrackingTouch(SeekBar s) {}
+                public void onStopTrackingTouch(SeekBar s) {}
+            });
+            body.addView(slider,MATCH,dp(48));
+            TextView subtitle=text(getString(R.string.icon_shape),16,true);
+            subtitle.setPadding(dp(9),dp(4),dp(9),dp(12));
+            body.addView(subtitle,MATCH,WRAP);
+            LinearLayout options=row(true);
+            int[] names={R.string.shape_auto,R.string.shape_circle,R.string.shape_squircle,R.string.shape_square};
+            for (int i=0;i<names.length;i++) {
+                int index=i;
+                LinearLayout item=shapes[i]=row(false);
+                item.setGravity(Gravity.CENTER);
+                item.setFocusable(true);
+                item.setContentDescription(getString(i==IconStyle.SQUARE?R.string.shape_square_full:names[i]));
+                item.setPadding(dp(2),dp(8),dp(2),dp(6));
+                View glyph=new View(HomeActivity.this) {
+                    final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+                    Path outline;
+                    @Override protected void onSizeChanged(int w,int h,int oldW,int oldH) {
+                        outline=Apps.mask(Math.min(w,h)-dp(5),index,appearance);
+                    }
+                    @Override protected void onDraw(Canvas c) {
+                        if (outline==null) return;
+                        c.save();
+                        c.translate(dp(5)*.5f,dp(5)*.5f);
+                        paint.setColor(Color.WHITE);
+                        c.drawPath(outline,paint);
+                        c.restore();
+                        if (index==IconStyle.AUTO) {
+                            paint.setColor(0xff26304a);
+                            paint.setTextSize(getHeight()*.49f);
+                            paint.setTypeface(Typeface.DEFAULT_BOLD);
+                            paint.setTextAlign(Paint.Align.CENTER);
+                            c.drawText("A",getWidth()*.5f,getHeight()*.67f,paint);
+                        }
+                    }
+                };
+                item.addView(glyph,dp(35),dp(35));
+                TextView name=text(getString(names[i]),12,false);
+                name.setGravity(Gravity.CENTER);
+                name.setSingleLine(true);
+                name.setAutoSizeTextTypeUniformWithConfiguration(9,13,1,TypedValue.COMPLEX_UNIT_SP);
+                item.addView(name,MATCH,dp(24));
+                HomeMotion.feedback(item);
+                item.setOnClickListener(v -> {
+                    if (index==selected) return;
+                    v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
+                    choose(index);
+                });
+                LinearLayout.LayoutParams slot=lp(0,WRAP,1);
+                slot.setMargins(dp(2),0,dp(2),0);
+                options.addView(item,slot);
+            }
+            body.addView(options,MATCH,WRAP);
+            labels.setText(R.string.home_labels);
+            labels.setTextColor(Color.WHITE);
+            labels.setTextSize(15);
+            labels.setPadding(dp(9),dp(14),dp(9),dp(14));
+            labels.setSwitchPadding(dp(10));
+            labels.setMinHeight(dp(64));
+            labels.setOnCheckedChangeListener((button,checked) -> updatePreview());
+            body.addView(labels,MATCH,WRAP);
+            LinearLayout actions=row(true);
+            for (int i=0;i<2;i++) {
+                boolean save=i==1;
+                TextView action=text(getString(save?R.string.apply_icons:R.string.reset_action),15,true);
+                action.setGravity(Gravity.CENTER);
+                action.setPadding(dp(6),0,dp(6),0);
+                action.setTextColor(save?0xff152035:Color.WHITE);
+                action.setBackground(frame(save?0xf9ffffff:0x24ffffff,25,false));
+                HomeMotion.feedback(action);
+                action.setOnClickListener(v -> {
+                    if (save) {
+                        owner.dismiss();
+                        saveIcons(current());
+                    } else {
+                        set(IconStyle.defaults());
+                        v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
+                    }
+                });
+                LinearLayout.LayoutParams slot=lp(0,dp(50),1);
+                slot.setMargins(dp(4),0,dp(4),0);
+                actions.addView(action,slot);
+            }
+            body.addView(actions,MATCH,WRAP);
+            set(start);
+        }
+
+        private void addExample(Apps.Entry e) {
+            if (e!=null && examples.size()<3 && !examples.contains(e)) examples.add(e);
+        }
+
+        private GradientDrawable frame(int fill,int radius,boolean border) {
+            GradientDrawable shape=new GradientDrawable();
+            shape.setColor(fill);
+            shape.setCornerRadius(dp(radius));
+            if (border) shape.setStroke(dp(1.5f),0xdcffffff);
+            return shape;
+        }
+
+        private void preview() {
+            LinearLayout sample=row(true);
+            sample.setPadding(dp(5),dp(14),dp(5),dp(12));
+            GradientDrawable backdrop=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[]{IconStyle.PANELS[appearance],(accent&0xffffff)|0x8c000000,0x99061129});
+            backdrop.setCornerRadius(dp(22));
+            backdrop.setStroke(dp(1),0x38ffffff);
+            sample.setBackground(backdrop);
+            for (int i=0;i<examples.size();i++) {
+                Apps.Entry e=examples.get(i);
+                LinearLayout column=row(false);
+                FrameLayout box=new FrameLayout(HomeActivity.this);
+                ImageView image=images[i]=new ImageView(HomeActivity.this);
+                image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                image.setContentDescription(e.name);
+                box.addView(image,new FrameLayout.LayoutParams(dp(54),dp(54),Gravity.CENTER));
+                column.addView(box,MATCH,dp(65));
+                TextView label=captions[i]=text(e.name,12,false);
+                label.setSingleLine(true);
+                label.setEllipsize(TextUtils.TruncateAt.END);
+                label.setGravity(Gravity.CENTER);
+                label.setPadding(dp(2),0,dp(2),0);
+                shadow(label);
+                column.addView(label,MATCH,dp(24));
+                sample.addView(column,lp(0,WRAP,1));
+            }
+            body.addView(sample,MATCH,WRAP);
+        }
+
+        private void set(IconStyle style) {
+            slider.setProgress(style.scale);
+            labels.setChecked(style.labels);
+            updatePreview();
+            choose(style.shape);
+        }
+
+        IconStyle current() {
+            return new IconStyle(slider.getProgress(),selected,labels.isChecked());
+        }
+
+        private void updatePreview() {
+            int value=slider.getProgress();
+            percent.setText(value+" %");
+            slider.setStateDescription(percent.getText());
+            int size=iconSize(columns,false,value);
+            for (int i=0;i<examples.size();i++) {
+                ViewGroup.LayoutParams lp=images[i].getLayoutParams();
+                lp.width=lp.height=size;
+                images[i].setLayoutParams(lp);
+                captions[i].setVisibility(labels.isChecked()?View.VISIBLE:View.INVISIBLE);
+            }
+        }
+
+        private void choose(int shape) {
+            selected=shape;
+            for (int i=0;i<shapes.length;i++) {
+                boolean active=i==shape;
+                shapes[i].setSelected(active);
+                shapes[i].setBackground(frame(active?0x42ffffff:0x18ffffff,16,active));
+            }
+            for (int i=0;i<examples.size();i++) {
+                int index=i;
+                Apps.Entry app=examples.get(i);
+                if (shape==icons.shape && rendered[shape][i]==null) rendered[shape][i]=apps.cached(app);
+                if (rendered[shape][i]!=null) {
+                    images[i].setImageBitmap(rendered[shape][i]);
+                    continue;
+                }
+                if (requested[shape] || worker.isShutdown()) continue;
+                worker.execute(() -> {
+                    Bitmap icon;
+                    try { icon=apps.renderIcon(app,shape); }
+                    catch (RuntimeException removed) { return; }
+                    ui.post(() -> {
+                        if (!owner.isShowing() || icon==null) return;
+                        rendered[shape][index]=icon;
+                        if (selected==shape) images[index].setImageBitmap(icon);
+                    });
+                });
+            }
+            requested[shape]=true;
+        }
+    }
+
     private boolean customize(View unused) {
         LinearLayout menu = menu(getString(R.string.custom));
         TextView hint = text(getString(R.string.hint),14,false);
         hint.setTextColor(0xceffffff);
         hint.setPadding(dp(12),0,dp(12),dp(10));
         menu.addView(hint,MATCH,WRAP);
+        choice(menu,R.string.icon_style,() -> editIcons(icons));
         choice(menu,R.string.themes,() -> launch(new Intent().setClassName(STUDIO,STUDIO+".StudioActivity")));
         choice(menu,R.string.wallpaper,() -> launch(new Intent(Intent.ACTION_SET_WALLPAPER)));
-        boolean labels = prefs.getBoolean("labels",true), clock = prefs.getBoolean("clock",true);
-        choice(menu, labels?R.string.hide_labels:R.string.show_labels,() -> {
-            prefs.edit().putBoolean("labels",!labels).apply();
-            displayPins();
-        });
+        boolean labels = icons.labels, clock = prefs.getBoolean("clock",true);
+        choice(menu, labels?R.string.hide_labels:R.string.show_labels,() ->
+                saveIcons(new IconStyle(icons.scale,icons.shape,!labels)));
         choice(menu, clock?R.string.hide_clock:R.string.show_clock,() -> {
             prefs.edit().putBoolean("clock",!clock).apply();
             resize();

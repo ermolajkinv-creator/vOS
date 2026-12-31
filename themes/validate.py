@@ -13,18 +13,18 @@ import unicodedata
 LIMIT = 32768
 RANGES = {
     "version": (1, 1),
-    "wallpaper": (0, 7),
+    "wallpaper": (0, 11),
     "glass": (0, 100),
     "columns": (4, 6),
     "clock": (0, 1),
     "weight": (200, 800),
-    "appearance": (0, 2),
+    "appearance": (0, 6),
 }
 REQUIRED = (set(RANGES) - {"appearance"}) | {"name", "accent", "themedIcons"}
 FIELDS = REQUIRED | {"glassEnabled", "frosted", "appearance", "dial"}
 # Порядок совпадает с ClockDesign.encode(). Три значения RGB идут без решётки.
 DIAL = (
-    ("layout", 0, 5), ("family", 0, 5), ("effect", 0, 3),
+    ("layout", 0, 5), ("family", 0, 7), ("effect", 0, 3),
     ("opacity", 20, 100), ("weight", 200, 800), ("width", 25, 96),
     ("height", 8, 75), ("x", 0, 100), ("y", 0, 100),
     ("color", None, None), ("minuteColor", None, None),
@@ -129,7 +129,7 @@ def self_test():
     full = raw.ljust(LIMIT)
     if validate(full) != dict(good, accent="#D3AA00", glassEnabled=True, frosted=False, appearance=0):
         raise RuntimeError("Ошибка проверки граничного размера")
-    edge = dict(good, name=" 🪷" + "я" * 39 + " ", wallpaper=7, glass=100,
+    edge = dict(good, name=" 🪷" + "я" * 39 + " ", wallpaper=11, glass=100,
                 columns=6, clock=1, weight=800, themedIcons=True)
     if validate(encode(edge))["name"] != edge["name"].strip():
         raise RuntimeError("Ошибка подсчёта символов имени")
@@ -151,7 +151,7 @@ def self_test():
             frost["glassEnabled"], frost["frosted"]) != (0, 5, 58, True, True):
         raise RuntimeError("Ошибка проверки параметров матового стекла")
     valid_count += 1
-    for mode in (0, 1, 2):
+    for mode in range(7):
         parsed = validate(encode(dict(good, appearance=mode)))
         if parsed["appearance"] != mode or "dial" in parsed:
             raise RuntimeError("У темы без dial изменился режим или появились часы")

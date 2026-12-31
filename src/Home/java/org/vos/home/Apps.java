@@ -130,10 +130,14 @@ final class Apps {
     }
 
     private volatile IconPalette palette;
-    private volatile int look;
-    boolean updatePalette(int style,boolean enabled,int mode) {
-        final int[] defaults={0xff3979ff,0xfffa6856,0xff009d86,0xff8861fc,0xff737f91,0xff397cff,0xffb19aff,0xffe53d38};
-        int seed=defaults[style];
+    private volatile int look, shape, revision;
+    synchronized void setShape(int value) {
+        if (shape==value) return;
+        shape=value;
+        clearCache();
+    }
+    synchronized boolean updatePalette(int style,boolean enabled,int mode) {
+        int seed=IconStyle.SEEDS[style];
         try {
             String saved=android.provider.Settings.Secure.getString(context.getContentResolver(),"vos_accent");
             if(saved!=null&&saved.matches("#[a-fA-F0-9]{6}"))seed=Color.parseColor(saved);
@@ -143,26 +147,38 @@ final class Apps {
         IconPalette prev=palette;
         if(look==mode && (enabled?(prev!=null&&prev.seed==seed&&prev.night==night):prev==null))return false;
         look=mode;
-        palette=enabled?new IconPalette(seed,night):null;
+        palette=enabled?new IconPalette(seed,night,mode):null;
         clearCache();
         return true;
     }
-    void clearCache() { icons.evictAll(); }
+    synchronized void clearCache() { revision++;icons.evictAll(); }
     Bitmap cached(Entry entry) { return icons.get(entry.key); }
 
     Bitmap loadIcon(Entry entry) {
+        while (!Thread.currentThread().isInterrupted()) {
+            int rendering=revision;
+            Bitmap cached=cached(entry);
+            if (cached!=null) return cached;
+            Bitmap image=renderIcon(entry,shape);
+            synchronized(this) {
+                if (rendering!=revision) continue;
+                if(image!=null) icons.put(entry.key,image);
+                return image;
+            }
+        }
+        return null;
+    }
+
+    // The preview is intentionally independent of the cache used by the desktop.
+    Bitmap renderIcon(Entry entry,int selected) {
         IconPalette rendering=palette;
-        Bitmap cached = cached(entry);
-        if (cached != null) return cached;
         Drawable icon;
         try { icon = entry.info.getIcon(context.getResources().getDisplayMetrics().densityDpi); }
         catch (RuntimeException gone) { return null; }
         if (icon == null) return null;
         Bitmap image = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(image);
-        Path mask = new Path();
-        float r = size*(look==2?.5f:look==1?.36f:.275f);
-        mask.addRoundRect(0,0,size,size,r,r,Path.Direction.CW);
+        Path mask = mask(size,selected,look);
         canvas.save();
         canvas.clipPath(mask);
         // Adaptive layers use a 108 dp canvas with a 72 dp visible centre.
@@ -189,9 +205,45 @@ final class Apps {
             drawLayer(badged,new Canvas(output),0,size);
             image = output;
         }
-        if(rendering!=palette)return loadIcon(entry);
-        icons.put(entry.key, image);
         return image;
+    }
+
+    static Path mask(float s,int selected,int mode) {
+        Path path=new Path();
+        float h=s*.5f;
+        IconStyle.Mask kind=IconStyle.mask(selected,mode);
+        switch (kind) {
+            case CUT: {
+                float c=s*.21f;
+                path.moveTo(c,0);path.lineTo(s-c,0);path.lineTo(s,c);path.lineTo(s,s-c);
+                path.lineTo(s-c,s);path.lineTo(c,s);path.lineTo(0,s-c);path.lineTo(0,c);
+                path.close();break;
+            }
+            case PIXEL: {
+                float u=s/16;
+                path.moveTo(2*u,0);path.lineTo(14*u,0);
+                path.lineTo(14*u,u);path.lineTo(15*u,u);path.lineTo(15*u,2*u);
+                path.lineTo(s,2*u);path.lineTo(s,14*u);path.lineTo(15*u,14*u);
+                path.lineTo(15*u,15*u);path.lineTo(14*u,15*u);path.lineTo(14*u,s);
+                path.lineTo(2*u,s);path.lineTo(2*u,15*u);path.lineTo(u,15*u);
+                path.lineTo(u,14*u);path.lineTo(0,14*u);path.lineTo(0,2*u);
+                path.lineTo(u,2*u);path.lineTo(u,u);path.lineTo(2*u,u);path.close();break;
+            }
+            case SQUIRCLE:
+            case SILK: {
+                float a=s*(kind==IconStyle.Mask.SILK?.155f:.063f);
+                path.moveTo(h,0);path.cubicTo(s-a,0,s,a,s,h);
+                path.cubicTo(s,s-a,s-a,s,h,s);
+                path.cubicTo(a,s,0,s-a,0,h);
+                path.cubicTo(0,a,a,0,h,0);path.close();break;
+            }
+            case ROUND: path.addCircle(h,h,h,Path.Direction.CW);break;
+            default:
+                float radius=s*(kind==IconStyle.Mask.EXPRESSIVE?.36f:
+                        kind==IconStyle.Mask.PAPER?.135f:kind==IconStyle.Mask.SQUARE?.20f:.275f);
+                path.addRoundRect(0,0,s,s,radius,radius,Path.Direction.CW);
+        }
+        return path;
     }
 
     private static void drawLayer(Drawable d, Canvas canvas, int start, int end) {

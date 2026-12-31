@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "name": "Аркада",
+  "accent": "#9CF54A",
+  "wallpaper": 10,
+  "glass": 75,
+  "columns": 4,
+  "clock": 1,
+  "weight": 800,
+  "themedIcons": true,
+  "glassEnabled": true,
+  "appearance": 5,
+  "dial": "0,6,0,100,800,82,25,50,18,DFFF96,B2F957,118,0,0,CCFF8B"
+}

@@ -20,7 +20,7 @@ public final class SoftGlass extends Drawable {
         int appearance,accent;
         public void style(int mode,int seed){
             appearance=mode;accent=seed;
-            if(mode!=0)solid();
+            if(!Looks.glass(mode))solid();
         }
         /** Switch materials without discarding the wallpaper or the current selection. */
         public void frosted(boolean enabled){
@@ -229,9 +229,11 @@ public final class SoftGlass extends Drawable {
         rect.set(getBounds());float w=rect.width(),h=rect.height();
         if(w<1||h<1)return;
         float radius=Math.min(r,Math.min(w,h)*.5f);
+        if(scene.appearance==Looks.ARCADE)radius=Math.min(radius,8*density);
+        if(scene.appearance==Looks.PAPER)radius=Math.min(radius,17*density);
         if(!scene.enabled){
             int fill=host.getHeight()>density*190?0xff243148:0xff354662;
-            int active=0xfffcfcff;
+            int active=Looks.active(scene.appearance);
             if(scene.appearance==1){
                 int seed=scene.accent;
                 int red=Color.red(seed),green=Color.green(seed),blue=Color.blue(seed);
@@ -240,11 +242,23 @@ public final class SoftGlass extends Drawable {
                 active=Color.rgb(168+red/3,168+green/3,168+blue/3);
             }else if(scene.appearance==2){
                 fill=host.getHeight()>density*190?0xff19191b:0xff2b2b2d;
-                active=0xffeeeeec;
+            }else if(scene.appearance>=Looks.NEON){
+                int base=Looks.base(scene.appearance);
+                int lift=host.getHeight()>density*190?14:28;
+                fill=Color.rgb(Color.red(base)+lift,Color.green(base)+lift,Color.blue(base)+lift);
+                if(scene.appearance==Looks.PAPER)fill=lift>14?0xff584334:0xff403027;
+                if(scene.appearance==Looks.ARCADE)fill=lift>14?0xff382956:0xff251d39;
             }
             paint.setShader(null);paint.setStyle(Paint.Style.FILL);
             paint.setColor(tint==0xfffcfcff?active:fill);paint.setAlpha(alpha);
-            c.drawRoundRect(rect,radius,radius,paint);return;
+            c.drawRoundRect(rect,radius,radius,paint);
+            if(scene.appearance==Looks.ARCADE||scene.appearance==Looks.PAPER){
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(scene.appearance==Looks.ARCADE?density*1.35f:density*.75f);
+                paint.setColor(scene.appearance==Looks.ARCADE?0x7a9877ff:0x50ffdfb6);
+                c.drawRoundRect(rect,radius,radius,paint);paint.setStyle(Paint.Style.FILL);
+            }
+            return;
         }
         if(c.isHardwareAccelerated()&&scene.ambient!=null)prepare();
         host.getLocationInWindow(loc);
@@ -281,9 +295,17 @@ public final class SoftGlass extends Drawable {
             shader.setFloatUniform("origin",scene.originX-loc[0],scene.originY-loc[1]);
             shader.setFloatUniform("wave",wave);
             shader.setFloatUniform("selectedMix",whiteLevel);
-            shader.setFloatUniform("tint",Color.red(tint)/255f,Color.green(tint)/255f,Color.blue(tint)/255f);
-            shader.setFloatUniform("tintPower",selectedMix?0f:Color.alpha(tint)/255f);
+            boolean colored=scene.appearance==Looks.NEON||scene.appearance==Looks.SILK;
+            int wash=colored&&tint==0?scene.accent:tint;
+            shader.setFloatUniform("tint",Color.red(wash)/255f,Color.green(wash)/255f,Color.blue(wash)/255f);
+            shader.setFloatUniform("tintPower",selectedMix?0f:colored&&tint==0?.23f:Color.alpha(tint)/255f);
             paint.setShader(shader);paint.setAlpha(alpha);c.drawRoundRect(rect,radius,radius,paint);
+            if(colored){
+                paint.setShader(null);paint.setColor(Looks.active(scene.appearance));
+                paint.setAlpha(Math.round(alpha*(selectedMix?.59f:scene.appearance==Looks.NEON?.47f:.24f)));
+                if(!selectedMix){paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(density*(1.3f+light));}
+                c.drawRoundRect(rect,radius,radius,paint);paint.setStyle(Paint.Style.FILL);
+            }
         }else if(scene.frosted){
             drawFrostFallback(c,radius,light);
         }else{

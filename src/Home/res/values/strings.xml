@@ -47,4 +47,14 @@
     <string name="clock_design">Стиль часов</string>
     <string name="dock_clear">Скрыть подложку дока</string>
     <string name="dock_glass">Показать подложку дока</string>
+    <string name="icon_style">Стиль значков</string>
+    <string name="icon_size">Размер значков</string>
+    <string name="icon_shape">Форма</string>
+    <string name="shape_auto">Авто</string>
+    <string name="shape_circle">Круг</string>
+    <string name="shape_squircle">Сквиркл</string>
+    <string name="shape_square">Квадрат</string>
+    <string name="shape_square_full">Скруглённый квадрат</string>
+    <string name="home_labels">Подписи на рабочем столе</string>
+    <string name="apply_icons">Применить</string>
 </resources>

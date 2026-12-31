@@ -1,13 +1,27 @@
-"""Build the wallpapers. For the boot animation use python3 art/boot.py --preview."""
-from PIL import Image
+"""Build all wallpapers or just chosen indices, e.g. python3 art/make.py 8 9 10 11.
+
+For the boot animation use python3 art/boot.py --preview.
+"""
+import argparse
 import os
-import subprocess
 from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+
+from PIL import Image
+
 os.chdir(Path(__file__).resolve().parents[1])
-Path('work').mkdir(exist_ok=True)
-subprocess.run(['g++','-O3','-ffast-math','art/lens.cpp','-o','work/lens'],check=True)
-W=1080
-for i in range(8):
-    raw=subprocess.check_output(['work/lens',str(W),str(i)])
-    pic=Image.frombytes('RGB',(W,W*20//9),raw)
-    pic.save(f'src/Studio/res/drawable-nodpi/wall{i}.jpg',quality=93,subsampling=0)
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("indices", type=int, nargs="*", help="wallpaper numbers 0 to 11")
+indices = parser.parse_args().indices or range(12)
+if any(i not in range(12) for i in indices):
+    parser.error("wallpaper numbers must be between 0 and 11")
+W = 1080
+with TemporaryDirectory() as tmp:
+    lens = Path(tmp) / 'lens'
+    subprocess.run(['g++', '-O3', '-ffast-math', 'art/lens.cpp', '-o', lens], check=True)
+    for i in indices:
+        raw = subprocess.check_output([lens, str(W), str(i)])
+        pic = Image.frombytes('RGB', (W, W*20//9), raw)
+        pic.save(f'src/Studio/res/drawable-nodpi/wall{i}.jpg', quality=93,
+                 subsampling=0, optimize=i>=8)

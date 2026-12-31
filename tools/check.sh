@@ -11,5 +11,7 @@ openssl x509 -in .keys/ota.x509.pem -noout -pubkey > reports/ota.pub
 for app in Studio Home Shell Framework; do
  .build/android-15/apksigner verify --verbose --print-certs "work/vOS$app.apk" > "reports/$app.txt" 2>>work/sign-check.log
 done
+python themes/validate.py --self-test > reports/themes.txt
+python tools/check_ui.py | tee reports/ui-assets.txt
 python tools/audit.py | tee reports/checks.txt
 (cd out && sha256sum vOS-*.zip vOS-*.img > SHA256SUMS && sha256sum --check SHA256SUMS)

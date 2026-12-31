@@ -1,5 +1,7 @@
 package org.vos.studio;
 
+import org.vos.glass.Looks;
+
 import org.vos.glass.ClockDesign;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -21,13 +23,12 @@ final class VtsTheme {
     boolean frosted;
     VtsTheme frost(boolean matte){frosted=matte;return this;}
     String material(){
-        if(appearance==1)return "Expressive";
-        if(appearance==2)return "Nothing";
+        if(appearance!=0)return Looks.name(appearance);
         return glassEnabled?(frosted?"Матовое ":"Жидкое ")+glass+" %":"Без стекла";
     }
     String dial;
     VtsTheme customize(int mode,String face)throws IOException{
-        appearance=range(mode,0,2);dial=face==null?null:ClockDesign.decode(face).encode();return this;
+        appearance=range(mode,0,Looks.COUNT-1);dial=face==null?null:ClockDesign.decode(face).encode();return this;
     }
 
     VtsTheme(String name,String accent,int wallpaper,int glass,int columns,int clock,
@@ -40,7 +41,7 @@ final class VtsTheme {
         this.name=cleanName(name);
         if(!accent.matches("#[A-Fa-f0-9]{6}"))throw new IOException("accent");
         this.accent=accent.toUpperCase(Locale.ROOT);
-        this.wallpaper=range(wallpaper,0,7);this.glass=range(glass,0,100);
+        this.wallpaper=range(wallpaper,0,Looks.WALLPAPERS-1);this.glass=range(glass,0,100);
         this.columns=range(columns,4,6);this.clock=range(clock,0,1);
         this.weight=range(weight,200,800);
         if(weight%50!=0)throw new IOException("weight");

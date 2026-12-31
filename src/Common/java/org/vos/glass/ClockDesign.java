@@ -20,6 +20,20 @@ public final class ClockDesign {
         if(mode==0)d.effect=2;
         if(mode==1){d.color=0xffffe5b3;d.minuteColor=0xffd5cdff;d.lockColor=0xffffdbab;d.lockWidth=77;}
         if(mode==2){d.family=5;d.width=78;d.height=21;d.x=4;d.color=-1;d.minuteColor=0xffff5449;d.rounded=0;d.lockWidth=65;}
+        switch(mode){
+            case Looks.NEON:
+                d.family=7;d.width=86;d.height=26;d.color=0xffdbfffd;d.minuteColor=0xff58fff0;
+                d.lockColor=0xff99fff4;d.lockWidth=83;d.rounded=0;break;
+            case Looks.PAPER:
+                d.preset(4);d.width=77;d.height=24;d.y=30;d.weight=350;
+                d.color=0xfffff1d7;d.minuteColor=0xffffce94;d.lockColor=0xffffdfbc;d.lockWidth=86;d.rounded=0;break;
+            case Looks.ARCADE:
+                d.family=6;d.width=82;d.height=25;d.weight=800;
+                d.color=0xffdfff96;d.minuteColor=0xffb2f957;d.rounded=0;d.lockWidth=118;d.lockColor=0xffccff8b;break;
+            case Looks.SILK:
+                d.preset(3);d.family=2;d.width=52;d.height=64;d.weight=400;d.effect=1;
+                d.color=0xfffff4e3;d.minuteColor=0xffffaccb;d.lockColor=0xffffc3d6;d.lockWidth=82;d.italic=1;break;
+        }
         return d;
     }
     public static String hex(int color){return String.format(Locale.ROOT,"%06X",color&0xffffff);}
@@ -32,7 +46,7 @@ public final class ClockDesign {
         String[] parts=value.split(",",-1);
         if(parts.length!=15)throw new IOException("dial fields");
         ClockDesign d=new ClockDesign();
-        d.layout=number(parts[0],0,5);d.family=number(parts[1],0,5);d.effect=number(parts[2],0,3);
+        d.layout=number(parts[0],0,5);d.family=number(parts[1],0,7);d.effect=number(parts[2],0,3);
         d.opacity=number(parts[3],20,100);d.weight=number(parts[4],200,800);
         d.width=number(parts[5],25,96);d.height=number(parts[6],8,75);
         d.x=number(parts[7],0,100);d.y=number(parts[8],0,100);

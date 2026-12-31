@@ -14,6 +14,7 @@ import android.bluetooth.*;
 import android.os.*;
 import android.provider.*;
 import android.view.*;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.*;
 import android.telephony.TelephonyManager;
 import android.content.res.Configuration;
@@ -21,6 +22,47 @@ import java.util.ArrayList;
 
 public class ControlActivity extends GlassActivity {
     AudioManager audio;
+    // Keep controls legible on dark wallpapers without altering the user's saved accent.
+    int bright(){
+        switch(appearance){
+            case 3:return 0xff3df4ed;
+            case 4:return 0xffffd4a0;
+            case 5:return 0xff9cf54a;
+            case 6:return 0xffffbad0;
+            default:return white;
+        }
+    }
+    int corners(int usual){
+        switch(appearance){
+            case 3:return 14;
+            case 4:return 10;
+            case 5:return 5;
+            case 6:return Math.max(26,usual);
+            default:return usual;
+        }
+    }
+    int foreground(){
+        switch(appearance){
+            case 3:return 0xff052327;
+            case 4:return 0xff311d0e;
+            case 5:return 0xff180f25;
+            case 6:return 0xff401428;
+            default:return ink();
+        }
+    }
+    Typeface family(){
+        if(appearance==3||appearance==5)return Typeface.MONOSPACE;
+        if(appearance==4)return Typeface.SERIF;
+        return Typeface.DEFAULT;
+    }
+    @Override TextView txt(CharSequence s,float size,int weight,int color){
+        TextView t=super.txt(s,size,weight,color);
+        if(appearance>=3){
+            t.setTypeface(Typeface.create(family(),appearance==5?Math.max(weight,600):weight,false));
+            if(appearance==4&&color==white)t.setTextColor(0xffffebce);
+        }
+        return t;
+    }
     CameraManager camera;
     String torchId;
     boolean torch;
@@ -52,7 +94,7 @@ public class ControlActivity extends GlassActivity {
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
         audio=getSystemService(AudioManager.class);camera=getSystemService(CameraManager.class);
-        Runnable themes=()->{launch(new Intent(this,StudioActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP));finish();};
+        Runnable themes=()->{if(!fromStudio)launch(new Intent(this,StudioActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP));finish();};
         Runnable settings=()->open(Settings.ACTION_SETTINGS);
         boolean express=appearance==1,mono=appearance==2;
         LinearLayout header=row();
@@ -64,7 +106,7 @@ public class ControlActivity extends GlassActivity {
         if(appearance==0){action(date,themes);flex(header,date,44,0);}
         else{
             LinearLayout timeBox=column();
-            TextClock now=mono?new DotClock(this):new TextClock(this);
+            TextClock now=mono||appearance==5?new DotClock(this):new TextClock(this);
             now.setFormat24Hour("HH:mm");now.setFormat12Hour("hh:mm");
             now.setTextColor(pastel());now.setSingleLine(true);now.setIncludeFontPadding(false);
             now.setLetterSpacing(-.05f);now.setTypeface(Typeface.create(Typeface.DEFAULT,690,false));
@@ -72,6 +114,15 @@ public class ControlActivity extends GlassActivity {
             date.setTextColor(mono?soft:white);date.setTypeface(mono?Typeface.MONOSPACE:Typeface.DEFAULT);
             date.setAutoSizeTextTypeUniformWithConfiguration(10,14,1,2);
             date.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            if(appearance>=3){
+                int weight=appearance==3?400:appearance==4?540:appearance==5?750:350;
+                now.setTypeface(Typeface.create(family(),weight,appearance==6));
+                now.setTextColor(bright());date.setTypeface(family());
+                date.setTextColor(appearance==4?0xffffebce:white);
+                now.setLetterSpacing(appearance==3?.025f:-.035f);
+                if(appearance==3)now.setShadowLayer(dp(6),0,0,0x793df4ed);
+                if(appearance==6)now.setPadding(0,0,dp(8),0);
+            }
             add(timeBox,now,42,0);add(timeBox,date,19,mono?5:1);
             timeBox.setTooltipText("Темы vOS");action(timeBox,themes);
             flex(header,timeBox,-2,0);
@@ -91,32 +142,39 @@ public class ControlActivity extends GlassActivity {
             flex(header,operator,44,6);
             ImageView config=icon(R.drawable.ic_control_gear,"Настройки",22,settings);
             if(express){config.setBackground(petal());config.setColorFilter(ink());}
-            else {lens(config,22,0);config.setColorFilter(accent);}
+            else {lens(config,corners(22),0);config.setColorFilter(mono?accent:bright());}
             LinearLayout.LayoutParams slot=new LinearLayout.LayoutParams(dp(44),dp(44));
             slot.leftMargin=dp(8);header.addView(config,slot);
         }
         add(page,header,-2,0);
         if(mono)rule();
+        if(appearance>=3)add(page,new ControlTrim(this),12,5);
 
         int width=getResources().getConfiguration().screenWidthDp;
         int tileHeight=clamp(Math.round(width*.39f),132,176);
         int networkHeight=express?70:clamp(Math.round(width*.18f),64,80);
         LinearLayout network=row();
         wifi=new Tile(R.drawable.ic_qs_wifi,"Wi-Fi",()->open(Settings.Panel.ACTION_INTERNET_CONNECTIVITY));
-        cellular=new Tile(R.drawable.ic_qs_data,mono?"Данные":"Моб. данные",()->open(Settings.ACTION_NETWORK_OPERATOR_SETTINGS));
+        cellular=new Tile(R.drawable.ic_qs_data,(mono||appearance>=3)?"Данные":"Моб. данные",()->open(Settings.ACTION_NETWORK_OPERATOR_SETTINGS));
         wifi.setOnLongClickListener(v->{open(Settings.ACTION_WIFI_SETTINGS);return true;});
         flex(network,wifi,networkHeight,0);flex(network,cellular,networkHeight,express?8:14);
         add(page,network,-2,appearance==0?6:14);
 
         LinearLayout main=row();
         LinearLayout music=express?row():column();
-        lens(music,express?30:mono?18:25,0);
+        lens(music,corners(express?30:mono?18:25),0);
         music.setPadding(dp(6),0,dp(6),express?0:dp(7));
         ImageView output=icon(R.drawable.ic_control_cast,"Трансляция",20,()->open(Settings.ACTION_CAST_SETTINGS));
         output.setAlpha(.60f);
         LinearLayout.LayoutParams slot=new LinearLayout.LayoutParams(dp(44),dp(44));slot.gravity=Gravity.END;
         if(express){slot.gravity=Gravity.CENTER_VERTICAL;output.setAlpha(1);output.setColorFilter(pastel());}
-        music.addView(output,slot);
+        if(appearance>=3){
+            LinearLayout routes=row();
+            ImageView sound=icon(R.drawable.ic_qs_sound,"Панель звука",19,()->open(Settings.Panel.ACTION_VOLUME));
+            sound.setColorFilter(bright());output.setColorFilter(bright());output.setAlpha(.90f);
+            routes.addView(sound,dp(44),dp(44));flex(routes,new View(this),1,0);
+            routes.addView(output,dp(44),dp(44));add(music,routes,44,0);
+        }else music.addView(output,slot);
         mediaLabel=txt("",15,510,soft);mediaLabel.setGravity(Gravity.CENTER);
         mediaLabel.setSingleLine(true);mediaLabel.setAutoSizeTextTypeUniformWithConfiguration(11,15,1,2);
         action(mediaLabel,()->launch(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN,Intent.CATEGORY_APP_MUSIC)));
@@ -126,8 +184,9 @@ public class ControlActivity extends GlassActivity {
             mediaLabel.setMaxLines(2);mediaLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
             flex(music,mediaLabel,54,1);
         }else{
-            if(mono){
-                mediaLabel.setTypeface(Typeface.MONOSPACE);mediaLabel.setAllCaps(true);
+            if(mono||appearance>=3){
+                if(mono){mediaLabel.setTypeface(Typeface.MONOSPACE);mediaLabel.setAllCaps(true);}
+                else mediaLabel.setTextColor(appearance==4?0xffffebce:white);
                 mediaLabel.setSingleLine(false);mediaLabel.setMaxLines(2);
                 mediaLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
             }
@@ -146,13 +205,17 @@ public class ControlActivity extends GlassActivity {
             add(page,sliders,52,8);add(page,music,64,10);
         }else{
             if(mono){pause.setBackground(shape(accent,26));pause.setColorFilter(white);}
+            if(appearance>=3){
+                pause.setBackground(shape(bright(),corners(26)));pause.setColorFilter(foreground());
+                previous.setColorFilter(bright());next.setColorFilter(bright());
+            }
             add(music,buttons,-2,0);
             flex(main,music,tileHeight,0);
             flex(sliders,brightness=new Slider(true),tileHeight,0);flex(sliders,volume=new Slider(false),tileHeight,14);
             flex(main,sliders,tileHeight,14);add(page,main,-2,14);
         }
 
-        LinearLayout devices=row();lens(devices,express?18:mono?18:25,0);
+        LinearLayout devices=row();lens(devices,corners(express?18:mono?18:25),0);
         devices.setPadding(dp(18),0,dp(18),0);
         TextView connected=txt("Центр устройств",16,530,white);connected.setSingleLine(true);
         connected.setAutoSizeTextTypeUniformWithConfiguration(11,16,1,2);
@@ -167,10 +230,10 @@ public class ControlActivity extends GlassActivity {
             connected.setEllipsize(android.text.TextUtils.TruncateAt.END);
             if(mono){connected.setTypeface(Typeface.MONOSPACE);connected.setAllCaps(true);}
             ImageView hub=new ImageView(this);hub.setImageResource(R.drawable.ic_control_devices);
-            hub.setColorFilter(mono?white:pastel());devices.addView(hub,dp(23),dp(23));
+            hub.setColorFilter(express?pastel():bright());devices.addView(hub,dp(23),dp(23));
             flex(devices,connected,36,12);
             ImageView more=new ImageView(this);more.setImageResource(R.drawable.ic_qs_up);
-            more.setRotation(90);more.setColorFilter(mono?accent:pastel());devices.addView(more,dp(21),dp(21));
+            more.setRotation(90);more.setColorFilter(mono?accent:express?pastel():bright());devices.addView(more,dp(21),dp(21));
         }
         // In LineageOS the Bluetooth action targets ConnectedDeviceDashboardActivity.
         action(devices,()->open(Settings.ACTION_BLUETOOTH_SETTINGS));
@@ -202,7 +265,11 @@ public class ControlActivity extends GlassActivity {
         TextView end=pill("Изменить",grid::edit);end.setTextSize(13);
         if(express){end.setBackground(shape(pastel(),24));end.setTextColor(ink());end.setTextSize(15);}
         if(mono){end.setTypeface(Typeface.MONOSPACE);end.setAllCaps(true);}
-        LinearLayout.LayoutParams pillParams=new LinearLayout.LayoutParams(dp(express?126:mono?112:94),dp(appearance==0?36:44));
+        if(appearance>=3){
+            end.setBackground(shape(bright(),corners(22)));end.setTextColor(foreground());
+            end.setTextSize(15);end.setSingleLine(true);end.setAutoSizeTextTypeUniformWithConfiguration(11,15,1,2);
+        }
+        LinearLayout.LayoutParams pillParams=new LinearLayout.LayoutParams(dp(express?126:appearance!=0?112:94),dp(appearance==0?36:44));
         pillParams.topMargin=dp(express?14:23);pillParams.gravity=Gravity.CENTER_HORIZONTAL;page.addView(end,pillParams);
         groups.add(new View[]{end});
         for(LinearLayout row:new LinearLayout[]{page,network,main,sliders})row.setClipChildren(false);
@@ -254,11 +321,21 @@ public class ControlActivity extends GlassActivity {
             int n=0;
             for(int i=0;i<value.length()&&n<4;i++){
                 int digit=Character.digit(value.charAt(i),10);if(digit<0)continue;
-                lamp.setColor(ui.white);
+                lamp.setColor(ui.appearance==5?ui.bright():ui.white);
                 float left=unit*(.5f+n*6+(n>=2?3:0));
                 for(int y=0;y<7;y++)for(int x=0;x<5;x++)
-                    if((DIGITS[digit][y]&(16>>x))!=0)canvas.drawCircle(left+x*unit,top+y*unit,unit*.39f,lamp);
+                    if((DIGITS[digit][y]&(16>>x))!=0){
+                        float cx=left+x*unit,cy=top+y*unit;
+                        if(ui.appearance==5){
+                            float r=unit*.465f;canvas.drawRect(cx-r,cy-r,cx+r,cy+r,lamp);
+                        }else canvas.drawCircle(cx,cy,unit*.39f,lamp);
+                    }
                 n++;
+            }
+            if(ui.appearance==5){
+                lamp.setColor(0xffdfbaff);
+                for(int y=2;y<=4;y+=2)canvas.drawRect(12.45f*unit,top+(y-.55f)*unit,13.55f*unit,top+(y+.55f)*unit,lamp);
+                return;
             }
             lamp.setColor(ui.accent);
             canvas.drawCircle(13*unit,top+2*unit,.54f*unit,lamp);
@@ -300,9 +377,35 @@ public class ControlActivity extends GlassActivity {
         entrance.start();
     }
     void open(String s){launch(new Intent(s));}
+    // Playback callbacks may be anonymized. Only show the aggregate music state.
+    final Runnable refreshMedia=()->{
+        if(isDestroyed()||audio==null)return;
+        boolean playing=audio.isMusicActive();
+        mediaLabel.setText(playing?"Воспроизведение":"Открыть музыку");
+        previous.setAlpha(playing?1f:.46f);next.setAlpha(playing?1f:.46f);
+        pause.setImageResource(playing?R.drawable.ic_qs_pause:R.drawable.ic_qs_play);
+        pause.setContentDescription(playing?"Пауза":"Воспроизвести");
+    };
+    final AudioManager.AudioPlaybackCallback playback=new AudioManager.AudioPlaybackCallback(){
+        @Override public void onPlaybackConfigChanged(java.util.List<AudioPlaybackConfiguration> configs){
+            page.removeCallbacks(refreshMedia);page.postDelayed(refreshMedia,80);
+        }
+    };
     void key(int code){
-        for(int a:new int[]{KeyEvent.ACTION_DOWN,KeyEvent.ACTION_UP})audio.dispatchMediaKeyEvent(new KeyEvent(a,code));
-        page.postDelayed(this::update,300);
+        if(audio==null)return;
+        try{
+            for(int a:new int[]{KeyEvent.ACTION_DOWN,KeyEvent.ACTION_UP})audio.dispatchMediaKeyEvent(new KeyEvent(a,code));
+        }catch(SecurityException unavailable){toast("Управление плеером недоступно");}
+        page.removeCallbacks(refreshMedia);page.postDelayed(refreshMedia,300);
+    }
+    final Runnable refreshVolume=()->{if(!isDestroyed()&&volume!=null&&!volume.touching)volume.read();};
+    @Override public boolean dispatchKeyEvent(KeyEvent event){
+        boolean handled=super.dispatchKeyEvent(event);
+        int key=event.getKeyCode();
+        if(key==KeyEvent.KEYCODE_VOLUME_UP||key==KeyEvent.KEYCODE_VOLUME_DOWN||key==KeyEvent.KEYCODE_VOLUME_MUTE){
+            page.removeCallbacks(refreshVolume);page.postDelayed(refreshVolume,140);
+        }
+        return handled;
     }
     ImageView icon(int id,String label,int size,Runnable click){
         ImageView t=new ImageView(this);t.setContentDescription(label);t.setImageResource(id);
@@ -336,9 +439,9 @@ public class ControlActivity extends GlassActivity {
         }
         void show(boolean enabled,String status){
             if(appearance!=0){
-                lens(this,appearance==2||enabled?18:36,enabled?ACTIVE:0);
-                int text=appearance==1?ink():Color.BLACK;
-                glyph.setColorFilter(enabled?text:(appearance==1?pastel():white));
+                lens(this,corners(appearance==2||enabled?18:36),enabled?ACTIVE:0);
+                int text=appearance==2?Color.BLACK:foreground();
+                glyph.setColorFilter(enabled?text:(appearance==1?pastel():bright()));
                 label.setTextColor(enabled?text:white);subtitle.setTextColor(enabled?0xcc000000:soft);
                 subtitle.setText(status);return;
             }
@@ -356,10 +459,10 @@ public class ControlActivity extends GlassActivity {
             capsule.select(on,animate);capsule.setStateDescription(on?"Включено":"Выключено");
             return;
         }
-        lens(t,40,on?ACTIVE:0);
+        lens(t,corners(40),on?ACTIVE:0);
         if(animate)((org.vos.glass.SoftGlass)t.getBackground()).animateSelection(old);
         int activeColor=(t==battery||t==auto)?0xffff9a19:(t==dnd||t==airplane)?0xffef4347:accent;
-        t.setColorFilter(on?(appearance==2?Color.BLACK:activeColor):white);
+        t.setColorFilter(on?(appearance>=3?foreground():appearance==2?Color.BLACK:activeColor):bright());
         t.setStateDescription(on?"Включено":"Выключено");
     }
     int readSetting(String name,int def){return Settings.System.getInt(getContentResolver(),name,def);}
@@ -393,9 +496,15 @@ public class ControlActivity extends GlassActivity {
     }
     @Override protected void onResume(){
         super.onResume();requested=false;update();
+        if(audio!=null)try{audio.registerAudioPlaybackCallback(playback,new Handler(Looper.getMainLooper()));}catch(RuntimeException ignored){}
         try{camera.registerTorchCallback(callback,new Handler(Looper.getMainLooper()));}catch(Exception ignored){}
     }
-    @Override protected void onPause(){super.onPause();try{camera.unregisterTorchCallback(callback);}catch(Exception ignored){}}
+    @Override protected void onPause(){
+        if(audio!=null)try{audio.unregisterAudioPlaybackCallback(playback);}catch(RuntimeException ignored){}
+        page.removeCallbacks(refreshMedia);page.removeCallbacks(refreshVolume);
+        try{camera.unregisterTorchCallback(callback);}catch(Exception ignored){}
+        super.onPause();
+    }
     void update(){
         if(isDestroyed())return;
         try{
@@ -436,10 +545,7 @@ public class ControlActivity extends GlassActivity {
         MediaRouter router=getSystemService(MediaRouter.class);
         MediaRouter.RouteInfo route=router==null?null:router.getSelectedRoute(MediaRouter.ROUTE_TYPE_LIVE_VIDEO);
         highlight(cast,route!=null&&route.getPlaybackType()==MediaRouter.RouteInfo.PLAYBACK_TYPE_REMOTE);
-        boolean playing=audio!=null&&audio.isMusicActive();
-        mediaLabel.setText(playing?"Воспроизведение":"Нет музыки");
-        previous.setAlpha(playing?1f:.38f);next.setAlpha(playing?1f:.38f);
-        pause.setImageResource(playing?R.drawable.ic_qs_pause:R.drawable.ic_qs_play);
+        refreshMedia.run();
         brightness.read();volume.read();
     }
     void settle(boolean dismiss,float speed){
@@ -505,8 +611,16 @@ public class ControlActivity extends GlassActivity {
         final Path clip=new Path(),surface=new Path();
         float fraction,slope,press,overscroll;
         float startLocalX,startLocalY;
-        boolean seeking;
+        boolean seeking,touching,held;
         String percent;
+        final Runnable hold=()->{
+            if(touching&&!seeking){
+                held=true;performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                performLongClick();
+            }
+        };
+        final Runnable hideNumber=()->{showNumber=false;invalidate();};
+        boolean showNumber;
         final Paint meter=new Paint(Paint.ANTI_ALIAS_FLAG);
         final ControlSpring level=new ControlSpring(47,.84,(x,v,done)->{
             fraction=Math.min(1,Math.max(0,x));
@@ -538,8 +652,10 @@ public class ControlActivity extends GlassActivity {
         }
         Slider(boolean brightness){
             super(ControlActivity.this);sun=brightness;symbol=getDrawable(sun?R.drawable.ic_qs_sun:R.drawable.ic_qs_sound).mutate();
-            lens(this,appearance==1?28:appearance==2?18:25,0);setFocusable(true);setClickable(true);
-            setContentDescription(sun?"Яркость":"Громкость");
+            lens(this,corners(appearance==1?28:appearance==2?18:25),0);setFocusable(true);setClickable(true);
+            setContentDescription(sun?"Яркость":"Громкость мультимедиа");
+            setOnLongClickListener(v->{open(sun?Settings.ACTION_DISPLAY_SETTINGS:Settings.Panel.ACTION_VOLUME);return true;});
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
             fill.setColor(0xeaffffff);setWillNotDraw(false);read();
         }
         void read(){
@@ -595,9 +711,58 @@ public class ControlActivity extends GlassActivity {
             int x=getWidth()/2,y=getHeight()-dp(23),d=dp(12);
             symbol.setBounds(x-d,y-d,x+d,y+d);symbol.setTint(white);symbol.draw(c);
         }
+        private void number(Canvas c){
+            float x=getWidth()*.5f,y=dp(23);
+            meter.setTypeface(appearance>=3?family():Typeface.DEFAULT_BOLD);
+            meter.setTextAlign(Paint.Align.CENTER);meter.setTextSize(dp(13));
+            float half=Math.min(x-dp(3),dp(25));
+            if(meter.measureText(percent)>2*half-dp(5))
+                meter.setTextSize(meter.getTextSize()*(2*half-dp(5))/meter.measureText(percent));
+            meter.setColor(appearance>=3?foreground():0xf51b2332);
+            c.drawRoundRect(x-half,y-dp(11),x+half,y+dp(11),dp(corners(11)),dp(corners(11)),meter);
+            meter.setColor(bright());c.drawText(percent,x,y-(meter.ascent()+meter.descent())*.5f,meter);
+        }
+        private void themedLevel(Canvas c){
+            float x=getWidth()*.5f,top=dp(40),bottom=getHeight()-dp(42);
+            float length=bottom-top,pos=bottom-fraction*length;
+            float half=Math.min(x-dp(8),dp(17));
+            if(appearance==3||appearance==5){
+                int steps=appearance==3?14:10;
+                float pitch=length/steps,round=appearance==3?dp(3):0;
+                for(int i=0;i<steps;i++){
+                    int alpha=Math.round(255*Math.min(1,Math.max(.15f,fraction*steps-i)));
+                    meter.setColor(bright());meter.setAlpha(alpha);
+                    float y=bottom-i*pitch;
+                    c.drawRoundRect(x-half,y-pitch+dp(1),x+half,y-dp(1),round,round,meter);
+                    if(appearance==3&&alpha>100){
+                        meter.setColor(0xaaffffff);
+                        c.drawCircle(x+half-dp(4),y-pitch/2,dp(1),meter);
+                    }
+                }
+            }else if(appearance==4){
+                meter.setColor(0x66ffdfb4);meter.setStrokeWidth(dp(1));
+                for(int i=0;i<=12;i++){
+                    float y=top+length*i/12;
+                    c.drawLine(x-dp(i%3==0?16:12),y,x-dp(6),y,meter);
+                }
+                c.drawRoundRect(x-dp(2),top,x+dp(2),bottom,dp(2),dp(2),meter);
+                meter.setColor(bright());c.drawRoundRect(x-dp(2),pos,x+dp(2),bottom,dp(2),dp(2),meter);
+                c.drawCircle(x,pos,dp(5),meter);
+            }else{
+                float d=dp(9);meter.setColor(0x39ffd4e0);
+                c.drawRoundRect(x-d,top,x+d,bottom,d,d,meter);
+                float y=bottom-d-fraction*(length-2*d);
+                meter.setColor(bright());c.drawRoundRect(x-d,y-d,x+d,bottom,d,d,meter);
+                meter.setColor(white);c.drawCircle(x,y,dp(6),meter);
+            }
+            int cx=(int)x,cy=getHeight()-dp(22),d=dp(12);
+            symbol.setBounds(cx-d,cy-d,cx+d,cy+d);symbol.setTint(bright());symbol.draw(c);
+            number(c);
+        }
         protected void onDraw(Canvas c){
+            if(appearance>=3){themedLevel(c);return;}
             if(appearance==1){horizontal(c);return;}
-            if(appearance==2){dots(c);return;}
+            if(appearance==2){dots(c);if(showNumber)number(c);return;}
             float w=getWidth(),h=getHeight(),r=dp(25);
             clip.rewind();clip.addRoundRect(0,0,w,h,r,r,Path.Direction.CW);
             c.save();c.clipPath(clip);
@@ -612,6 +777,7 @@ public class ControlActivity extends GlassActivity {
             symbol.setBounds(x-d,y-d,x+d,y+d);
             symbol.setTint(white);symbol.draw(c);
             c.clipPath(surface);symbol.setTint(sun?0xffff9818:0xff3786ff);symbol.draw(c);c.restore();
+            if(showNumber)number(c);
         }
         void change(int val){
             int next=clamp(val,sun?4:0,max);
@@ -619,24 +785,63 @@ public class ControlActivity extends GlassActivity {
                 if(readSetting(Settings.System.SCREEN_BRIGHTNESS_MODE,0)!=0&&!writeSetting(Settings.System.SCREEN_BRIGHTNESS_MODE,0))return;
                 if(!writeSetting(Settings.System.SCREEN_BRIGHTNESS,next))return;
             }else try{audio.setStreamVolume(3,next,0);}catch(SecurityException e){return;}
-            n=next;level.to(n/(float)max);describeLevel();
+            n=next;level.to(n/(float)max);describeLevel();reveal();
         }
-        // Preserve vertical scrolling until the user commits to a horizontal seek.
-        private boolean horizontalTouch(MotionEvent e){
+        void reveal(){
+            removeCallbacks(hideNumber);showNumber=true;invalidate();
+            if(!touching)postDelayed(hideNumber,900);
+        }
+        @Override public CharSequence getAccessibilityClassName(){return SeekBar.class.getName();}
+        @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info){
+            super.onInitializeAccessibilityNodeInfo(info);
+            info.setRangeInfo(new AccessibilityNodeInfo.RangeInfo(
+                    AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_INT,0,max,n));
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS);
+            if(n<max)info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD);
+            if(n>(sun?4:0))info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD);
+            info.setScrollable(true);
+            info.addAction(new AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_LONG_CLICK,
+                    sun?"Настройки экрана":"Панель звука"));
+        }
+        @Override public boolean performAccessibilityAction(int action,Bundle args){
+            if(action==AccessibilityNodeInfo.ACTION_SCROLL_FORWARD||action==AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD){
+                change(n+(action==AccessibilityNodeInfo.ACTION_SCROLL_FORWARD?1:-1)*Math.max(1,max/16));return true;
+            }
+            if(action==AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.getId()&&args!=null
+                    &&args.containsKey(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE)){
+                float value=args.getFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE);
+                if(!Float.isFinite(value))return false;
+                change(Math.round(value));return true;
+            }
+            if(action==AccessibilityNodeInfo.ACTION_CLICK)return performLongClick();
+            return super.performAccessibilityAction(action,args);
+        }
+        // A hold opens the full system control without first changing the level.
+        @Override public boolean onTouchEvent(MotionEvent e){
             int a=e.getActionMasked();
+            boolean horizontal=appearance==1;
             if(a==MotionEvent.ACTION_DOWN){
-                startLocalX=e.getX();startLocalY=e.getY();seeking=false;
+                startLocalX=e.getX();startLocalY=e.getY();seeking=held=false;touching=true;
+                if(!horizontal)getParent().requestDisallowInterceptTouchEvent(true);
                 if(entrance!=null&&entrance.isRunning())entrance.end();
                 if(ValueAnimator.areAnimatorsEnabled())pressure.to(1);
+                reveal();postDelayed(hold,ViewConfiguration.getLongPressTimeout());
+                return true;
             }
+            if(!touching)return false;
             int slop=ViewConfiguration.get(getContext()).getScaledTouchSlop();
             float dx=Math.abs(e.getX()-startLocalX),dy=Math.abs(e.getY()-startLocalY);
-            if(a==MotionEvent.ACTION_MOVE&&!seeking&&dx>slop&&dx>dy){
-                seeking=true;getParent().requestDisallowInterceptTouchEvent(true);
+            if(a==MotionEvent.ACTION_MOVE&&!seeking&&!held&&Math.max(dx,dy)>slop){
+                removeCallbacks(hold);
+                if(horizontal?dx>dy:dy>dx){
+                    seeking=true;getParent().requestDisallowInterceptTouchEvent(true);
+                }
             }
-            boolean tap=a==MotionEvent.ACTION_UP&&dy<=slop;
-            if((seeking&&(a==MotionEvent.ACTION_MOVE||a==MotionEvent.ACTION_UP))||tap){
-                float raw=(e.getX()-dp(13))/Math.max(1,getWidth()-2*dp(13));
+            boolean tap=a==MotionEvent.ACTION_UP&&dx<=slop&&dy<=slop&&!held&&!seeking;
+            if(tap||(seeking&&(a==MotionEvent.ACTION_MOVE||a==MotionEvent.ACTION_UP))){
+                int pad=appearance>=3?dp(appearance==6?49:40):0;
+                float raw=horizontal?(e.getX()-dp(13))/Math.max(1,getWidth()-2*dp(13))
+                    :1-(e.getY()-pad)/Math.max(1,getHeight()-2*pad);
                 float extra=raw-Math.max(0,Math.min(1,raw));
                 if(ValueAnimator.areAnimatorsEnabled()&&a==MotionEvent.ACTION_MOVE)
                     edge.to((float)Math.tanh(extra*4));
@@ -644,35 +849,17 @@ public class ControlActivity extends GlassActivity {
                 if(next!=n||tap)change(next);
             }
             if(a==MotionEvent.ACTION_UP||a==MotionEvent.ACTION_CANCEL){
-                if(seeking)getParent().requestDisallowInterceptTouchEvent(false);
-                pressure.to(0);edge.to(0);
-                if(tap&&!seeking)performClick();
-                seeking=false;
+                removeCallbacks(hold);touching=false;
+                getParent().requestDisallowInterceptTouchEvent(false);
+                pressure.to(0);edge.to(0);seeking=false;
+                if(tap)performClick();
+                postDelayed(hideNumber,760);
+                if(!sun)postDelayed(refreshVolume,140);
             }
             return true;
         }
-        public boolean onTouchEvent(MotionEvent e){
-            if(appearance==1)return horizontalTouch(e);
-            int a=e.getActionMasked();
-            if(a==MotionEvent.ACTION_DOWN){
-                getParent().requestDisallowInterceptTouchEvent(true);
-                if(entrance!=null&&entrance.isRunning())entrance.end();
-                if(ValueAnimator.areAnimatorsEnabled())pressure.to(1);
-            }
-            if(a==MotionEvent.ACTION_UP||a==MotionEvent.ACTION_CANCEL){
-                getParent().requestDisallowInterceptTouchEvent(false);
-                pressure.to(0);edge.to(0);
-            }
-            if(a==MotionEvent.ACTION_DOWN||a==MotionEvent.ACTION_MOVE){
-                float raw=1-e.getY()/getHeight();
-                float extra=raw-Math.max(0,Math.min(1,raw));
-                if(ValueAnimator.areAnimatorsEnabled())edge.to((float)Math.tanh(extra*4));
-                int next=clamp(Math.round(max*raw),sun?4:0,max);
-                if(next!=n||a==MotionEvent.ACTION_DOWN)change(next);
-            }
-            if(a==MotionEvent.ACTION_UP)performClick();return true;
-        }
         @Override protected void onDetachedFromWindow(){
+            removeCallbacks(hold);removeCallbacks(hideNumber);removeCallbacks(refreshVolume);
             level.stop();pressure.stop();edge.stop();
             super.onDetachedFromWindow();
         }

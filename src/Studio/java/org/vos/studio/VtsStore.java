@@ -1,6 +1,9 @@
 package org.vos.studio;
 
 import android.app.Activity;
+import org.vos.glass.ClockDesign;
+import org.vos.glass.ClockFace;
+import org.vos.glass.Looks;
 import android.app.AlertDialog;
 import android.content.ContentResolver;
 import android.content.Intent;
@@ -18,7 +21,6 @@ import android.text.TextUtils;
 import android.view.Gravity;
 import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.TextClock;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -38,7 +40,7 @@ final class VtsStore {
     private final StudioActivity ui;
     private final SharedPreferences library;
     private final LinearLayout list;
-    private final TextView color;
+    private final TextView color,heading;
     private String pendingExport;
     private boolean reading;
     private final Bitmap[] thumbnails=new Bitmap[FirstBoot.WALL.length];
@@ -46,7 +48,12 @@ final class VtsStore {
     VtsStore(StudioActivity ui, Bundle state){
         this.ui=ui;
         library=ui.getSharedPreferences("vts-library",0);
-        ui.add(ui.page,ui.txt("V Theme Store",25,600,ui.white),-2,28);
+        LinearLayout bar=ui.row();
+        heading=ui.txt("V Theme Store",24,600,ui.white);
+        ui.flex(bar,heading,-2,0);
+        TextView back=ui.pill("К стилям",()->ui.scroll.smoothScrollTo(0,0));back.setTextSize(14);
+        bar.addView(back,ui.dp(92),ui.dp(40));
+        ui.add(ui.page,bar,-2,22);
         color=ui.pill("",this::editAccent);
         color.setPadding(ui.dp(18),0,ui.dp(18),0);color.setCompoundDrawablePadding(ui.dp(9));
         ui.add(ui.page,color,48,13);
@@ -61,6 +68,9 @@ final class VtsStore {
         ui.add(ui.page,list,-2,4);
         render();
         if(state!=null)pendingExport=state.getString("vts-export");
+    }
+    void show(){
+        ui.scroll.smoothScrollTo(0,Math.max(0,((LinearLayout)heading.getParent()).getTop()-ui.dp(14)));
     }
     void saveState(Bundle out){
         out.putString("vts-export",pendingExport);
@@ -86,14 +96,9 @@ final class VtsStore {
             .setNegativeButton("Отмена",null).setPositiveButton(action,null).show();
     }
     private void editAccent(){
-        EditText input=input(ui.accentHex,"#RRGGBB");
-        AlertDialog d=editor(input,"Цвет акцента","Показать");
-        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            String rgb=input.getText().toString().trim().toUpperCase(Locale.ROOT);
-            if(!rgb.startsWith("#"))rgb="#"+rgb;
-            if(!rgb.matches("#[A-F0-9]{6}")){input.setError("Укажите цвет в виде #3979FF");return;}
-            ui.accentHex=rgb;ui.refresh();d.dismiss();
-            ui.scroll.smoothScrollTo(0,0);
+        ColorPicker.show(ui,"Цвет акцента",ui.accent,rgb->{
+            ui.accentHex="#"+ClockDesign.hex(rgb);
+            ui.refresh();ui.scroll.smoothScrollTo(0,0);
         });
     }
     private void nameTheme(boolean export){
@@ -133,7 +138,7 @@ final class VtsStore {
     private void collection(){
         LinearLayout row=null;
         int n=0;
-        for(String file:new String[]{"frost.vts","expressive.vts","dots.vts","aurora.vts","twilight.vts","lagoon.vts","dusk.vts","matcha.vts","apricot.vts"}){
+        for(String file:new String[]{"neon.vts","paper.vts","arcade.vts","silk.vts","frost.vts","expressive.vts","dots.vts","aurora.vts","twilight.vts","lagoon.vts","dusk.vts","matcha.vts","apricot.vts"}){
             VtsTheme theme;
             try(InputStream input=ui.getAssets().open(file)){theme=VtsTheme.parse(input);}
             catch(IOException unavailable){continue;}
@@ -143,21 +148,24 @@ final class VtsStore {
             card.setPadding(ui.dp(10),ui.dp(9),ui.dp(7),ui.dp(9));
             FrameLayout sample=new FrameLayout(ui);
             sample.addView(thumbnail(theme.wallpaper),ui.match());
-            TextClock digits=new TextClock(ui);
-            digits.setGravity(Gravity.CENTER_HORIZONTAL);digits.setTextColor(ui.white);
-            digits.setIncludeFontPadding(false);digits.setLineSpacing(0,.84f);
-            digits.setTypeface(Typeface.create(Typeface.DEFAULT,theme.weight,false));
-            digits.setTextSize(theme.clock==1?17:11);
-            digits.setFormat24Hour(theme.clock==1?"HH\nmm":"HH:mm");
-            digits.setFormat12Hour(theme.clock==1?"hh\nmm":"h:mm");
-            digits.setPadding(0,ui.dp(9),0,0);sample.addView(digits,ui.match());
+            ClockDesign d=ClockDesign.read(theme.dial,theme.appearance);
+            ClockFace digits=new ClockFace(ui);
+            digits.sample("0936");
+            digits.configure(d,thumbnails[theme.wallpaper],theme.glassEnabled&&Looks.glass(theme.appearance));
+            int width=ui.dp(38)*d.width/100,height=ui.dp(38)*d.height/100;
+            FrameLayout.LayoutParams rect=new FrameLayout.LayoutParams(width,height);
+            rect.leftMargin=ui.dp(2)+(ui.dp(38)-width)*d.x/100;
+            rect.topMargin=ui.dp(8)+(ui.dp(35)-height)*d.y/100;
+            sample.addView(digits,rect);
             card.addView(sample,ui.dp(42),ui.dp(70));
             LinearLayout labels=ui.column();
             TextView title=ui.txt(theme.name,14,540,ui.white);
             title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);
             title.setAutoSizeTextTypeUniformWithConfiguration(11,14,1,2);
             ui.add(labels,title,35,0);
-            TextView glass=ui.txt(theme.material(),12,420,ui.soft);
+            String detail=theme.material();
+            if(detail.equals(theme.name))detail=new String[]{"","","","Сегменты","Антиква","Пиксели","Градиент"}[theme.appearance];
+            TextView glass=ui.txt(detail,12,420,ui.soft);
             glass.setSingleLine(true);glass.setAutoSizeTextTypeUniformWithConfiguration(9,12,1,2);
             glass.setCompoundDrawablePadding(ui.dp(6));swatch(glass,theme.accent,13);
             ui.add(labels,glass,18,4);

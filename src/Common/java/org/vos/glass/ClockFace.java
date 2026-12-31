@@ -59,7 +59,7 @@ public final class ClockFace extends View {
 
     /** Snapshot primitive properties so callers can edit one ClockDesign in place. */
     public void configure(ClockDesign design, Bitmap wallpaper, boolean glassEnabled) {
-        int nextLayout=clamp(design.layout,0,5), nextFamily=clamp(design.family,0,5);
+        int nextLayout=clamp(design.layout,0,5), nextFamily=clamp(design.family,0,7);
         int nextWeight=clamp(design.weight,200,800);
         if (nextLayout!=layout || nextFamily!=family || nextWeight!=weight) {
             layout=nextLayout;
@@ -188,14 +188,36 @@ public final class ClockFace extends View {
         else type.getTextPath(NUMBERS,digit,digit+1,0,0,glyph);
         glyph.computeBounds(source,true);
     }
+    private static final int[] SEGMENTS={0x3f,0x06,0x5b,0x4f,0x66,0x6d,0x7d,0x07,0x7f,0x6f};
+    // Chamfered ends leave dark diagonal gaps at the segment joints.
+    private void segments(Path out,int digit,float x,float y,float width,float height){
+        float thick=Math.min(width*.26f,height*.15f)*(.45f+.00083f*(weight-200));
+        float half=thick*.50f,cut=half*.87f,gap=Math.max(.5f,half*.22f);
+        float lo=x+half,hi=x+width-half,top=y+half,mid=y+height*.5f,bot=y+height-half;
+        for(int i=0;i<7;i++){
+            if((SEGMENTS[digit]&(1<<i))==0)continue;
+            if(i==0||i==3||i==6){
+                float at=i==0?top:i==3?bot:mid,a=lo+gap,b=hi-gap;
+                out.moveTo(a,at);out.lineTo(a+cut,at-half);out.lineTo(b-cut,at-half);
+                out.lineTo(b,at);out.lineTo(b-cut,at+half);out.lineTo(a+cut,at+half);
+            }else{
+                float at=(i==1||i==2)?hi:lo;
+                boolean upper=i==5||i==1;
+                float a=(upper?top:mid)+gap,b=(upper?mid:bot)-gap;
+                out.moveTo(at,a);out.lineTo(at+half,a+cut);out.lineTo(at+half,b-cut);
+                out.lineTo(at,b);out.lineTo(at-half,b-cut);out.lineTo(at-half,a+cut);
+            }
+            out.close();
+        }
+    }
     private float advance(int digit) {
-        if (family==5 || family==3) return 1f;
+        if (family>=5 || family==3) return 1f;
         if (digit==1) return family==4?.59f:.74f;
         return 1f;
     }
     private void line(int first,int count,float x,float y,float width,float height) {
         boolean colon=count==4 && (layout==0 || layout==4);
-        float spacing=family==5?.16f:layout==1?.103f:layout==2?.076f:.106f;
+        float spacing=family>=5?.16f:layout==1?.103f:layout==2?.076f:.106f;
         float units=(count-1)*spacing+(colon?.34f:0);
         for (int i=first;i<first+count;i++) units+=advance(digits[i]);
         float step=width/units;
@@ -205,13 +227,25 @@ public final class ClockFace extends View {
             if (colon && i==2) {
                 float radius=family==5?dot:Math.min(height*.08f,step*(.073f+strokeWeight()*.000057f));
                 float cx=x+step*(.17f-.5f*spacing);
-                words[0].addCircle(cx,y+height*.31f,radius,Path.Direction.CW);
-                words[0].addCircle(cx,y+height*.69f,radius,Path.Direction.CW);
+                for(int pos=0;pos<2;pos++){
+                    float cy=y+height*(pos==0?.31f:.69f);
+                    if(family>=6)words[0].addRect(cx-radius,cy-radius,cx+radius,cy+radius,Path.Direction.CW);
+                    else words[0].addCircle(cx,cy,radius,Path.Direction.CW);
+                }
                 x+=step*.34f;
             }
             int digit=digits[i];
             float dw=advance(digit)*step;
-            if (family==5) {
+            if(family==7){
+                segments(out,digit,x,y,dw,height);
+            }else if (family==6) {
+                float dx=dw/7f,dy=height/11f;
+                float gap=Math.min(dx,dy)*(.15f-(weight-200)*.00025f);
+                for(int r=0;r<11;r++)for(int col=0;col<7;col++){
+                    if((DOT[digit][r]&(64>>col))!=0)
+                        out.addRect(x+dx*col+gap,y+dy*r+gap,x+dx*(col+1)-gap,y+dy*(r+1)-gap,Path.Direction.CW);
+                }
+            }else if (family==5) {
                 for (int row=0;row<11;row++) {
                     int bits=DOT[digit][row];
                     for (int col=0;col<7;col++) if ((bits&(64>>col))!=0)

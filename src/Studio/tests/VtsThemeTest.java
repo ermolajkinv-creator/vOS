@@ -41,7 +41,7 @@ public final class VtsThemeTest {
         for(String bad:new String[]{"0","1","null","\"true\"","\"false\""})
             invalid(with(legacy,"\"frosted\":"+bad));
 
-        for(int mode=0;mode<=2;mode++){
+        for(int mode=0;mode<=6;mode++){
             String field="\"appearance\":"+mode;
             VtsTheme simple=VtsTheme.parse(with(legacy,field));
             check(simple.appearance==mode&&simple.dial==null);
@@ -53,7 +53,7 @@ public final class VtsThemeTest {
             check(restored.appearance==mode&&restored.dial.equals(recipe));
         }
         invalid(with(legacy,"\"appearance\":0,\"appearance\":1"));
-        for(String bad:new String[]{"-1","3","1.0","1e0","\"1\"","true","null","{}","[]"})
+        for(String bad:new String[]{"-1","7","1.0","1e0","\"1\"","true","null","{}","[]"})
             invalid(with(legacy,"\"appearance\":"+bad));
 
         // A dial is independent of appearance. Its weight need not be a multiple of 50.
@@ -61,14 +61,14 @@ public final class VtsThemeTest {
         VtsTheme normalized=VtsTheme.parse(with(legacy,dial("00"+recipe.toLowerCase(java.util.Locale.ROOT))));
         check(normalized.appearance==0&&normalized.dial.equals(recipe));
         for(String value:new String[]{"0,0,0,20,200,25,8,0,0,000000,000000,25,0,0,000000",
-                "5,5,3,100,800,96,75,100,100,FFFFFF,FFFFFF,151,1,1,FFFFFF"})
+                "5,7,3,100,800,96,75,100,100,FFFFFF,FFFFFF,151,1,1,FFFFFF"})
             check(value.equals(VtsTheme.parse(with(legacy,dial(value))).dial));
         invalid(with(legacy,dial(recipe)+","+dial(recipe)));
         for(String bad:new String[]{"null","true","0","[]","{}"})invalid(with(legacy,"\"dial\":"+bad));
         for(String bad:new String[]{"",recipe+",",recipe.substring(0,recipe.lastIndexOf(',')),
                 new String(new char[101]).replace('\0','1')})invalid(with(legacy,dial(bad)));
         int[] min={0,0,0,20,200,25,8,0,0,-1,-1,25,0,0,-1};
-        int[] max={5,5,3,100,800,96,75,100,100,-1,-1,151,1,1,-1};
+        int[] max={5,7,3,100,800,96,75,100,100,-1,-1,151,1,1,-1};
         for(int i=0;i<min.length;i++){
             String[] parts=recipe.split(",");
             String[] invalidValues=min[i]==-1
@@ -109,7 +109,7 @@ public final class VtsThemeTest {
         invalid(json.replace("{","{\"unknown\":1,"));
         invalid(json.replace("\"version\":1,",""));
         invalid(json.replace("\"version\":1","\"version\":2"));
-        invalid(json.replace("\"wallpaper\":4","\"wallpaper\":8"));
+        invalid(json.replace("\"wallpaper\":4","\"wallpaper\":12"));
         invalid(json.replace("\"wallpaper\":4","\"wallpaper\":-1"));
         invalid(json.replace("true","1"));
         invalid(json.replace("true","\"true\""));
@@ -128,6 +128,11 @@ public final class VtsThemeTest {
                 int mode=file.equals("expressive.vts")?1:2;
                 check(theme.appearance==mode&&theme.wallpaper==mode+5&&theme.glassEnabled);
                 check(theme.accent.equals(mode==1?"#B19AFF":"#E53D38"));
+                check(ClockDesign.defaults(mode).encode().equals(theme.dial));
+            }else if(theme.appearance>=3){
+                int mode=theme.appearance;
+                String[] ids={"neon","paper","arcade","silk"};
+                check(file.equals(ids[mode-3]+".vts")&&theme.wallpaper==mode+5);
                 check(ClockDesign.defaults(mode).encode().equals(theme.dial));
             }else if(file.equals("frost.vts")){
                 check(theme.appearance==0&&theme.frosted&&theme.glassEnabled);

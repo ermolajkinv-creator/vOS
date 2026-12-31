@@ -150,6 +150,7 @@ public class StudioActivity extends GlassActivity {
             add(placement,txt("Удерживайте большие часы vOS. Перетащите их одним пальцем или измените размер двумя. Нажмите галочку и при необходимости разблокируйте телефон.",13,400,soft),-2,2);
             add(page,placement,-2,14);
         }
+        add(page,pill("DSU Sideloader",()->launch(new Intent(this,DsuActivity.class))),48,16);
         add(page,pill("Выбрать домашний экран",this::requestHome),48,16);
         add(page,pill("Ещё настройки экрана блокировки",()->launch(new Intent(Settings.ACTION_DISPLAY_SETTINGS))),48,10);
         refresh();

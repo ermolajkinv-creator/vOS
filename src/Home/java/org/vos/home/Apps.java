@@ -121,6 +121,9 @@ final class Apps {
             LinkedHashMap<String, Entry> found, Set<String> used) {
         for (String[] row : choices) {
             outer: for (String name : row) for (Entry e : found.values()) {
+                // Studio also exposes the DSU tool. Keep Themes as the default desktop shortcut.
+                if (name.equals("org.vos.studio") &&
+                        !e.component.getClassName().equals("org.vos.studio.StudioActivity")) continue;
                 if (e.primary && e.component.getPackageName().equals(name) && used.add(name)) {
                     target.add(e.key);
                     break outer;

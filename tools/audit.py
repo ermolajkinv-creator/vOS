@@ -37,14 +37,27 @@ def check_lock():
     import xml.etree.ElementTree as ET
     allow=ET.parse('src/privapp-permissions-vOS.xml')
     granted={p.attrib['name'] for p in allow.findall("./privapp-permissions[@package='org.vos.studio']/permission")}
-    expected={'android.permission.WRITE_SECURE_SETTINGS'}
+    expected={'android.permission.WRITE_SECURE_SETTINGS','android.permission.INSTALL_DYNAMIC_SYSTEM'}
     assert granted==expected
     manifest=sp.check_output(['.build/android-15/aapt2','dump','xmltree','work/vOSStudio.apk','--file','AndroidManifest.xml'],text=True)
     for name in expected:assert '"'+name+'"' in manifest,name
     for name in ('SET_WALLPAPER_COMPONENT','BIND_WALLPAPER','LockWallpaper','BIND_NOTIFICATION_LISTENER_SERVICE'):
         assert name not in manifest,name
     assert 'string/focal_area_target' not in resources('work/vOSShell.apk')
-    print('SystemUI native clock, ordinary wallpaper and Studio permissions OK')
+    assert '".DsuActivity"' in manifest and '"com.android.dynsystem"' in manifest
+    provider=manifest.split('E: provider ',1)[1].split('E: ',1)[0]
+    assert '".DsuProvider"' in provider and '"org.vos.studio.dsu"' in provider
+    assert re.search(r':exported\(0x[0-9a-f]+\)=false',provider)
+    assert re.search(r':grantUriPermissions\(0x[0-9a-f]+\)=true',provider)
+    assert 'android.permission.MANAGE_DYNAMIC_SYSTEM' not in manifest
+    assert 'android.permission.MANAGE_EXTERNAL_STORAGE' not in manifest
+    with zipfile.ZipFile('work/vOSStudio.apk') as z:
+        dex=z.read('classes.dex')
+        for marker in (b'DsuActivity;',b'DsuStatus;',b'DsuImage;',b'DsuProvider;',
+                       b'com.android.dynsystem.VerificationActivity',b'android.os.image.action.START_INSTALL',
+                       b'KEY_SYSTEM_SIZE',b'KEY_USERDATA_SIZE',b'KEY_ONE_SHOT',b'KEY_ENABLE_WHEN_COMPLETED'):
+            assert marker in dex,marker
+    print('Studio lock clock, DSU handoff, private provider and privileged permissions OK')
 
 def check_clock_dex(merged, folder):
     # Check actual definitions and call sites. Method references alone also
@@ -89,6 +102,14 @@ def check_systemui(d, folder):
     if d=='maltose':
         fs.folder.rmdir()
         fs=Ext4('work/maltose/system.vos.img')
+    for path in ('/system/bin/gsid','/system/etc/init/gsid.rc'):
+        assert fs.exists(path),path
+    service=Path(folder)/'DynamicSystemInstallationService.apk'
+    service.write_bytes(fs.read('/system/priv-app/DynamicSystemInstallationService/'+service.name))
+    assert verify_apk(service)==platform
+    manifest=run('.build/android-15/aapt2','dump','xmltree',service,'--file','AndroidManifest.xml')
+    for value in (b'com.android.dynsystem',b'VerificationActivity',b'android.permission.INSTALL_DYNAMIC_SYSTEM'):
+        assert value in manifest,value
     apk=Path(folder)/'framework-res.apk'
     apk.write_bytes(fs.read('/system/framework/framework-res.apk'))
     assert verify_apk(apk)==platform

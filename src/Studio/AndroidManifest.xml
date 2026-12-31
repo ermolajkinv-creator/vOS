@@ -2,7 +2,11 @@
   <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"/>
   <uses-permission android:name="android.permission.WRITE_SETTINGS"/>
   <uses-permission android:name="android.permission.SET_WALLPAPER"/>
-  <queries><package android:name="com.android.systemui"/></queries>
+  <uses-permission android:name="android.permission.INSTALL_DYNAMIC_SYSTEM"/>
+  <queries>
+    <package android:name="com.android.systemui"/>
+    <package android:name="com.android.dynsystem"/>
+  </queries>
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
   <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
   <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
@@ -33,6 +37,22 @@
       <meta-data android:name="com.android.settings.icon" android:resource="@drawable/tile"/>
       <meta-data android:name="com.android.settings.keyhint" android:value="vos_studio"/>
     </activity>
+    <activity android:name=".DsuActivity" android:label="@string/dsu_title"
+        android:icon="@mipmap/dsu" android:exported="true" android:launchMode="singleTask"
+        android:taskAffinity="org.vos.studio.dsu" android:allowTaskReparenting="false">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+      <intent-filter><action android:name="com.android.settings.action.EXTRA_SETTINGS"/></intent-filter>
+      <meta-data android:name="com.android.settings.category" android:value="com.android.settings.category.ia.system"/>
+      <meta-data android:name="com.android.settings.title" android:resource="@string/dsu_title"/>
+      <meta-data android:name="com.android.settings.summary" android:resource="@string/dsu_summary"/>
+      <meta-data android:name="com.android.settings.icon" android:resource="@drawable/ic_dsu"/>
+      <meta-data android:name="com.android.settings.keyhint" android:value="vos_dsu"/>
+    </activity>
+    <provider android:name=".DsuProvider" android:authorities="org.vos.studio.dsu"
+        android:exported="false" android:grantUriPermissions="true"/>
     <activity android:name=".ControlActivity" android:exported="true" android:label="Центр управления" android:excludeFromRecents="true" android:launchMode="singleTop"/>
     <receiver android:name=".LockState$Recovery" android:directBootAware="true" android:exported="false">
       <intent-filter>

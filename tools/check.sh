@@ -12,6 +12,12 @@ mkdir -p reports
  java -cp "$classes" org.vos.studio.ClockHandlesTest
  java -cp "$classes" org.vos.studio.ClockTransformTest
 ) | tee reports/clock-gestures.txt
+(
+ classes=$(mktemp -d)
+ trap 'rm -rf -- "$classes"' EXIT
+ javac -encoding UTF-8 -d "$classes" src/Studio/java/org/vos/studio/DsuImage.java src/Studio/tests/DsuImageTest.java
+ java -Xmx64m -cp "$classes" org.vos.studio.DsuImageTest
+) | tee reports/dsu-tests.txt
 for d in gsi maltose begonia; do
  cp "work/$d/pack.log" "reports/$d.log"
  cp "work/$d/components.json" "reports/$d.json"

@@ -13,6 +13,12 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Rect;
+import android.graphics.Point;
+import android.view.ViewTreeObserver;
+import org.vos.glass.LockLayout;
+
+import java.util.Collections;
+import java.util.List;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
@@ -47,48 +53,78 @@ public final class VosKeyguardClock implements View.OnAttachStateChangeListener 
     private final Rect box=new Rect();
     private Context user;
     private ClockFace face;
-    private Bitmap wallpaper;
+    private int lastX,lastY,screenW,screenH;
     private ClockDesign design;
-    private boolean dozing,registered,observing,glass,twentyFour;
+    private boolean dozing,registered,observing,glass,twentyFour,wallObserver;
     private long started;
-    private int revision;
+    private volatile int revision;
     private int minute=-1;
     private final ContentObserver observer=new ContentObserver(main){
         @Override public void onChange(boolean self){reload();}
     };
-    private final BroadcastReceiver receiver=new BroadcastReceiver(){
+    private final BroadcastReceiver switchUser=new BroadcastReceiver(){
+        @Override public void onReceive(Context c,Intent intent){bindUser();}
+    };
+    private final BroadcastReceiver changes=new BroadcastReceiver(){
         @Override public void onReceive(Context c,Intent intent){
-            if(Intent.ACTION_USER_SWITCHED.equals(intent.getAction()))bindUser();
-            else reload();
+            String action=intent.getAction();
+            if(Intent.ACTION_WALLPAPER_CHANGED.equals(action)||
+               Intent.ACTION_CONFIGURATION_CHANGED.equals(action)||
+               Intent.ACTION_USER_UNLOCKED.equals(action))reload();
+            else tick();
         }
     };
-
+    // Parent property animations can move the clock without re-recording its
+    // display list. Update the texture's origin only on those frames.
+    private final ViewTreeObserver.OnPreDrawListener preDraw=this::beforeDraw;
+    private boolean beforeDraw(){
+        if(face!=null&&!dozing&&glass&&host.isShown()&&host.getWindowVisibility()==View.VISIBLE){
+            host.getLocationInWindow(location);
+            if(lastX!=location[0]||lastY!=location[1]){
+                // Hidden or landscape faces might never enter draw() below.
+                lastX=location[0];lastY=location[1];
+                host.invalidate();
+            }
+        }
+        return true;
+    }
     public VosKeyguardClock(View host){
         this.host=host;
-        if("com.android.systemui".equals(host.getContext().getPackageName()))
-            host.addOnAttachStateChangeListener(this);
+        if(!"com.android.systemui".equals(host.getContext().getPackageName()))return;
+        host.addOnAttachStateChangeListener(this);
+        if(host.isAttachedToWindow())onViewAttachedToWindow(host);
     }
-
     @Override public void onViewAttachedToWindow(View view){
+        if(registered)return;
         try{
-            IntentFilter filter=new IntentFilter(Intent.ACTION_WALLPAPER_CHANGED);
-            filter.addAction(Intent.ACTION_USER_SWITCHED);
-            host.getContext().registerReceiver(receiver,filter,Context.RECEIVER_NOT_EXPORTED);
+            host.getContext().registerReceiver(switchUser,new IntentFilter(Intent.ACTION_USER_SWITCHED),
+                    Context.RECEIVER_NOT_EXPORTED);
             registered=true;
+            view.getViewTreeObserver().addOnPreDrawListener(preDraw);
             bindUser();
         }catch(RuntimeException failure){fallback(failure);}
     }
     private void clearUser(){
         ++revision;
-        design=null;face=null;wallpaper=null;
+        design=null;face=null;minute=-1;
         if(observing)user.getContentResolver().unregisterContentObserver(observer);
-        observing=false;user=null;
+        if(wallObserver)user.unregisterReceiver(changes);
+        wallObserver=observing=false;user=null;
     }
     private void bindUser(){
         clearUser();
         host.invalidate();
         try{
             user=host.getContext().createContextAsUser(UserHandle.of(ActivityManager.getCurrentUser()),0);
+            IntentFilter f=new IntentFilter(Intent.ACTION_WALLPAPER_CHANGED);
+            f.addAction(Intent.ACTION_CONFIGURATION_CHANGED);
+            f.addAction(Intent.ACTION_USER_UNLOCKED);
+            f.addAction(Intent.ACTION_TIME_TICK);
+            f.addAction(Intent.ACTION_SCREEN_ON);
+            f.addAction(Intent.ACTION_TIME_CHANGED);
+            f.addAction(Intent.ACTION_TIMEZONE_CHANGED);
+            user.registerReceiver(changes,f,Context.RECEIVER_NOT_EXPORTED);
+            wallObserver=true;
             ContentResolver resolver=user.getContentResolver();
             for(String key:new String[]{DESIGN,GLASS,FACE}){
                 resolver.registerContentObserver(Settings.Secure.getUriFor(key),false,observer);
@@ -99,14 +135,16 @@ public final class VosKeyguardClock implements View.OnAttachStateChangeListener 
         }catch(RuntimeException failure){fallback(failure);}
     }
     @Override public void onViewDetachedFromWindow(View view){
-        if(registered)host.getContext().unregisterReceiver(receiver);
+        if(registered)host.getContext().unregisterReceiver(switchUser);
+        ViewTreeObserver tree=view.getViewTreeObserver();
+        if(tree.isAlive())tree.removeOnPreDrawListener(preDraw);
         registered=false;
         clearUser();
     }
 
     // Read only a static wallpaper for this user. Live wallpapers use the
     // normal system face. Keep the CPU copy below about 10 MiB.
-    private static Bitmap readWallpaper(Context c)throws Exception{
+    private static Bitmap readWallpaper(Context c,int w,int h,Rect visible)throws Exception{
         WallpaperManager wm=c.getSystemService(WallpaperManager.class);
         int which=wm.getWallpaperId(WallpaperManager.FLAG_LOCK)>0
                 ?WallpaperManager.FLAG_LOCK:WallpaperManager.FLAG_SYSTEM;
@@ -121,17 +159,47 @@ public final class VosKeyguardClock implements View.OnAttachStateChangeListener 
             opts.inSampleSize=1;
             while((long)(opts.outWidth/opts.inSampleSize)*(opts.outHeight/opts.inSampleSize)>2500000L)
                 opts.inSampleSize*=2;
-            return BitmapFactory.decodeFileDescriptor(file.getFileDescriptor(),null,opts);
+            int srcW=opts.outWidth,srcH=opts.outHeight;
+            Bitmap image=BitmapFactory.decodeFileDescriptor(file.getFileDescriptor(),null,opts);
+            if(image==null||w<1||h<1)return image;
+            // "false" means coordinates in getWallpaperFile(), not in the original photo.
+            List<Rect> crops;
+            try{
+                crops=wm.getBitmapCrops(Collections.singletonList(new Point(w,h)),which,false);
+            }catch(RuntimeException|LinkageError unavailable){
+                // Products without multi-crop can still refract the decoded image.
+                return image;
+            }
+            if(crops.isEmpty())return image;
+            Rect r=new Rect(crops.get(0));
+            if(!r.intersect(0,0,srcW,srcH))return image;
+            int width=Math.min(r.width(),Math.round(r.height()*((float)w/h)));
+            if(c.getResources().getConfiguration().getLayoutDirection()==View.LAYOUT_DIRECTION_RTL)
+                r.left=r.right-width;
+            else r.right=r.left+width;
+            float sx=image.getWidth()/(float)srcW,sy=image.getHeight()/(float)srcH;
+            visible.set(Math.round(r.left*sx),Math.round(r.top*sy),
+                        Math.round(r.right*sx),Math.round(r.bottom*sy));
+            return image;
         }
     }
     private void reload(){
         Context c=user;
         if(c==null)return;
         final int request=++revision;
-        design=null;face=null;wallpaper=null;
+        design=null;face=null;
+        View root=host.getRootView();
+        int sw=root.getWidth(),sh=root.getHeight();
+        if(sw==0||sh==0){
+            android.util.DisplayMetrics dm=host.getResources().getDisplayMetrics();
+            sw=dm.widthPixels;sh=dm.heightPixels;
+        }
+        final int w=sw,h=sh;
+        host.requestLayout();
         host.invalidate();
         READER.execute(()->{
             try{
+                if(request!=revision)return;
                 ContentResolver r=c.getContentResolver();
                 String raw=Settings.Secure.getString(r,DESIGN);
                 if(raw==null)return;
@@ -147,7 +215,9 @@ public final class VosKeyguardClock implements View.OnAttachStateChangeListener 
                 int strength=cfg.optInt("refraction",72);
                 boolean enabled=Settings.Secure.getInt(r,GLASS,1)!=0;
                 boolean lens=d.effect==2&&enabled;
-                Bitmap image=(lens||d.effect==3)?readWallpaper(c):null;
+                if(request!=revision)return;
+                Rect crop=new Rect();
+                Bitmap image=(lens||d.effect==3)?readWallpaper(c,w,h,crop):null;
                 if((lens||d.effect==3)&&image==null)return;
                 boolean use24=DateFormat.is24HourFormat(c);
                 // Only assets are accessed. No application code is loaded into SystemUI.
@@ -156,10 +226,11 @@ public final class VosKeyguardClock implements View.OnAttachStateChangeListener 
                     if(request!=revision||c!=user)return;
                     try{
                         face=new ClockFace(resources);
-                        design=d;wallpaper=image;glass=lens;twentyFour=use24;
+                        design=d;glass=lens;twentyFour=use24;
+                        face.wallpaperCrop(crop);
                         face.configure(d,image,enabled);
                         face.setRefraction(strength);
-                        minute=-1;tick();wake();
+                        minute=-1;tick();wake();host.requestLayout();
                     }catch(RuntimeException failure){fallback(failure);}
                 });
             }catch(Exception|LinkageError failure){
@@ -168,7 +239,7 @@ public final class VosKeyguardClock implements View.OnAttachStateChangeListener 
         });
     }
     private void fallback(Throwable error){
-        design=null;wallpaper=null;face=null;
+        design=null;face=null;host.requestLayout();
         Log.w(TAG,"Using the standard system clock",error);
         host.invalidate();
     }
@@ -189,31 +260,36 @@ public final class VosKeyguardClock implements View.OnAttachStateChangeListener 
     }
     public void setDozing(boolean value){
         if(dozing==value)return;
-        dozing=value;
+        dozing=value;host.requestLayout();
         if(value){started=0;host.invalidate();}
-        else wake();
+        else{tick();wake();}
     }
+    /** Expand the actual large clock host before layout. Never infer its geometry
+     * from a damage rect. Keep native dimensions in doze, landscape and split shade. */
+    public boolean measure(int widthSpec,int heightSpec){
+        if(dozing||face==null||design==null||!host.isAttachedToWindow())return false;
+        View root=host.getRootView();
+        int w=root.getWidth(),h=root.getHeight();
+        if(w<=0||h<=0||w>h)return false;
+        screenW=View.resolveSize(w,widthSpec);
+        screenH=View.resolveSize(Math.round(h*.72f),heightSpec);
+        return screenW>=w*.75f&&screenH>=h*.28f;
+    }
+    public int width(){return screenW;}
+    public int height(){return screenH;}
     public boolean draw(Canvas canvas){
         if(dozing||face==null||design==null||!host.isAttachedToWindow())return false;
         int w=host.getWidth(),h=host.getHeight();
         View root=host.getRootView();
         int sw=root.getWidth(),sh=root.getHeight();
-        if(w<=0||h<=0||sw<=0||sh<=0||sw>sh)return false;
+        if(sw<=0||sh<=0||sw>sh||w<sw*.75f||h<sh*.28f)return false;
         int save=canvas.save();
         try{
             host.getLocationInWindow(location);
-            int area=Math.min(Math.round(sw*.92f),Math.round(sh*.70f));
-            int width=Math.max(1,area*design.width/100),height=Math.max(1,area*design.height/100);
-            int left=(sw-area)/2+(area-width)*design.x/100;
-            int top=Math.round(sh*.116f)+(Math.round(sh*.65f)-height)*design.y/100;
-            box.set(left-location[0],top-location[1],left-location[0]+width,top-location[1]+height);
-            // A clipping host (e.g. split-screen) must never get half a clock.
-            if(!canvas.getClipBounds().contains(box)){
-                float fit=Math.min(1f,Math.min(w/(float)width,h/(float)height));
-                width=Math.max(1,Math.round(width*fit));height=Math.max(1,Math.round(height*fit));
-                left=(w-width)*design.x/100;top=(h-height)*design.y/100;
-                box.set(left,top,left+width,top+height);
-            }
+            lastX=location[0];lastY=location[1];
+            LockLayout.place(box,design,sw,sh,lastX,lastY,w,h);
+            if(box.isEmpty())return false;
+            int width=box.width(),height=box.height();
             face.anchorToSurface(location[0]+box.left,location[1]+box.top,sw,sh);
             face.layout(0,0,width,height);
             float progress=started==0?1:Math.min(1,(SystemClock.uptimeMillis()-started)/640f);

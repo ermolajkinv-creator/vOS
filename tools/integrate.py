@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+from vos_platform import issue
 from image import Ext4,root,run,verify
 import hashlib,io,os,re,sys,zipfile,subprocess,json
 from pathlib import Path
@@ -37,14 +38,15 @@ def secure(fs):
     fs.write('/system/etc/security/otacerts.zip',cert.getvalue())
 if device=='maltose':
     reports={}
-    for part in ('system','system_ext','product'):
+    for part in ('system','system_ext','product','vendor'):
         img=d/(part+'.raw.img')
         clone(d/(part+'.orig.img'),img)
         fs=Ext4(img)
-        fs.trim(['/system' if part=='system' else ''])
+        if part!="vendor":fs.trim(['/system' if part=='system' else ''])
         if part=='product':
             fs.install('')
             assert b'ro.lineage.build.version=24.0' in fs.read('/etc/build.prop')
+        issue(fs,device,part)
         fs.report(device)
         reports[part]=json.loads((d/'components.json').read_text())
         pack(part+'.vos.img',img,d/(part+'.toml'))
@@ -57,6 +59,7 @@ elif device=='gsi':
     secure(fs)
     fs.install('/system/product')
     assert b'ro.lineage.build.version=24.0' in fs.read('/system/product/etc/build.prop')
+    issue(fs,device,'system')
     fs.report(device)
     pack('system.vos.img',img,d/'system.toml',True)
     check=d/'verify'

@@ -12,9 +12,11 @@ sha256sum --check <<CHECK
 ed2175f19f8168bc78a0e3887b66c8f5a419e2abca35f6fbca546b684417877a  $gsi
 CHECK
 bash tools/keys.sh
+bash tools/clock/keys.sh
+bash tools/clock/compile.sh
 for app in Studio Home Framework Shell; do bash tools/apk.sh "$app"; done
 cp art/bootanimation.zip work/
-.build/avbroot ota extract -i "$maltose" -d work/maltose -p product -p system -p system_ext -p vbmeta -p vbmeta_system
+.build/avbroot ota extract -i "$maltose" -d work/maltose -p product -p vendor -p system -p system_ext -p vbmeta -p vbmeta_system
 bsdtar -xf "$gsi" -C work/gsi
 python tools/begonia.py unpack
 cp --reflink=auto work/begonia/system.img work/begonia/device.img

@@ -1,5 +1,7 @@
 """Cross-check compiled overlays, APK contents, Android release and final archive metadata."""
 from image import root,Ext4,clock_fonts_xml,CLOCK_FONT
+from vos_clock import MARKER, KEYS
+from vos_apex import verify_apk, run
 import subprocess as sp, re,hashlib,zipfile,tempfile,os,json,shutil
 from pathlib import Path
 os.chdir(root)
@@ -44,15 +46,44 @@ def check_lock():
     assert 'string/focal_area_target' not in resources('work/vOSShell.apk')
     print('SystemUI native clock, ordinary wallpaper and Studio permissions OK')
 
+def check_systemui(d, folder):
+    name='maltose' if d=='maltose' else 'gsi'
+    path='work/maltose/system_ext.vos.img' if d=='maltose' else (
+         'work/gsi/system.vos.img' if d=='gsi' else 'work/begonia/system.img')
+    fs=Ext4(path)
+    prefix='' if d=='maltose' else '/system/system_ext'
+    systemui=Path('work/sysui',name,'SystemUI.apk')
+    assert fs.read(prefix+'/priv-app/SystemUI/SystemUI.apk')==systemui.read_bytes()
+    assert not fs.exists(prefix+'/priv-app/SystemUI/oat')
+    platform=digest(run('openssl','x509','-in',KEYS/'platform.x509.pem','-outform','DER'))
+    assert verify_apk(systemui)==platform
+    with zipfile.ZipFile(systemui) as z:
+        assert z.read(MARKER)==b'1'
+        merged=z.read('classes4.dex')
+        for value in (b'/FlexClockViewGroup;',b'VosKeyguardClock;',b'DigitGlass;',b'LockLayout;',
+                      b'vos_lock_design',b'drawDigits',b'measureDigitSize',b'dozeDigits'):
+            assert value in merged,value
+    run('.build/android-15/dexdump','-c',systemui)
+    if d=='maltose':
+        fs.folder.rmdir()
+        fs=Ext4('work/maltose/system.vos.img')
+    apk=Path(folder)/'framework-res.apk'
+    apk.write_bytes(fs.read('/system/framework/framework-res.apk'))
+    assert verify_apk(apk)==platform
+    fs.folder.rmdir()
+    print(d,'SystemUI matches compiled APK and framework signer',digest(systemui.read_bytes()))
+
 check_lock()
 with tempfile.TemporaryDirectory(dir='work') as tmp:
+    for target in ('maltose','gsi','begonia'):
+        check_systemui(target,tmp)
     for target in ('maltose','gsi'):
         for app,path in [('Framework','/system/framework/framework-res.apk'),('Shell','/priv-app/SystemUI/SystemUI.apk')]:
             part='system'
             if app=='Shell':
                 if target=='maltose':part='system_ext'
                 else:path='/system/system_ext'+path
-            fs=Ext4(f'work/{target}/{part}.orig.img')
+            fs=Ext4(f'work/{target}/{part}.vos.img')
             apk=Path(tmp)/'target.apk';apk.write_bytes(fs.read(path))
             r=resources(f'work/vOS{app}.apk')
             missing=r-resources(apk)

@@ -19,7 +19,12 @@ final class LockState {
     static boolean extended(Context c){
         try{
             ApplicationInfo info=c.getPackageManager().getApplicationInfo("com.android.systemui",PackageManager.GET_META_DATA);
-            return info.metaData!=null&&info.metaData.getInt("org.vos.systemui.CLOCK_API",0)==1;
+            if(info.metaData!=null&&info.metaData.getInt("org.vos.systemui.CLOCK_API",0)==1)return true;
+            // Pinned incremental builds keep the production binary manifest intact.
+            try(java.io.InputStream in=c.getPackageManager().getResourcesForApplication(info)
+                        .getAssets().open("vos/keyguard-clock-api")){
+                return in.read()=='1'&&in.read()==-1;
+            }catch(java.io.IOException missing){return false;}
         }catch(PackageManager.NameNotFoundException|SecurityException ignored){return false;}
     }
     private static String get(Context c,String key){

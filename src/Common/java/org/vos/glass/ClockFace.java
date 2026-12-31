@@ -35,7 +35,13 @@ public final class ClockFace extends View {
     private int minute = -1;
     private boolean listening, windowAnchor;
     private int wallX,wallY,frameWidth,frameHeight;
-    /** A WallpaperService draws on a detached canvas with no View parent. */
+    private final Rect crop=new Rect();
+    /** Visible part of the sampled lock image, in decoded bitmap coordinates. */
+    public void wallpaperCrop(Rect visible){
+        if(visible==null)crop.setEmpty();else crop.set(visible);
+        oldW=-1;
+    }
+    /** The Keyguard renderer draws directly into its host canvas. */
     public void anchorToSurface(int x,int y,int width,int height){
         wallX=x;wallY=y;frameWidth=width;frameHeight=height;
     }
@@ -380,7 +386,9 @@ public final class ClockFace extends View {
         if (fw<=0 || fh<=0) { fw=w;fh=h;x=y=0; }
         if (x==oldX && y==oldY && fw==oldW && fh==oldH) return false;
         oldX=x;oldY=y;oldW=fw;oldH=fh;
-        float zoom=Math.max(fw/(float)wall.getWidth(),fh/(float)wall.getHeight());
+        int sourceW=crop.isEmpty()?wall.getWidth():crop.width();
+        int sourceH=crop.isEmpty()?wall.getHeight():crop.height();
+        float zoom=Math.max(fw/(float)sourceW,fh/(float)sourceH);
         map(transmitted,zoom,fw,fh,x,y,w,h,refracted==null?1:1+.16f*bend);
         if (refracted!=null) map(refracted,zoom,fw,fh,x,y,w,h,1-.14f*bend);
         return true;
@@ -388,7 +396,9 @@ public final class ClockFace extends View {
 
     private void map(BitmapShader shader,float scale,int fw,int fh,int x,int y,int w,int h,float zoom) {
         move.setScale(scale,scale);
-        move.postTranslate((fw-scale*wall.getWidth())*.5f-x,(fh-scale*wall.getHeight())*.5f-y);
+        float cx=crop.isEmpty()?wall.getWidth()*.5f:crop.exactCenterX();
+        float cy=crop.isEmpty()?wall.getHeight()*.5f:crop.exactCenterY();
+        move.postTranslate(fw*.5f-scale*cx-x,fh*.5f-scale*cy-y);
         move.postScale(zoom,zoom,w*.5f,h*.5f);
         shader.setLocalMatrix(move);
     }
@@ -407,7 +417,7 @@ public final class ClockFace extends View {
         if (materialDirty) materials(w,h);
         boolean usable=transmitted!=null && !wall.isRecycled()
                 && (canvas.isHardwareAccelerated() || wall.getConfig()!=Bitmap.Config.HARDWARE);
-        if (usable && refracted!=null && family<5 && w>=120 && h>=60 && canvas.isHardwareAccelerated()) {
+        if (usable && refracted!=null && w>=120 && h>=60 && canvas.isHardwareAccelerated()) {
             if (optics==null) {optics=DigitGlass.create();changed=true;}
             if (optics!=null && changed) optics.shape(w,h,words);
         } else optics=null;

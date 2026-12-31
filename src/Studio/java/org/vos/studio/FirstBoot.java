@@ -1,4 +1,5 @@
 package org.vos.studio;
+import org.vos.glass.LockLayout;
 
 import android.app.*;
 import org.vos.glass.ClockDesign;

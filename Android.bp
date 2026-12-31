@@ -62,6 +62,7 @@ filegroup {
     srcs: [
         "src/SystemUI/java/org/vos/systemui/VosKeyguardClock.java",
         "src/Common/java/org/vos/glass/ClockDesign.java",
+        "src/Common/java/org/vos/glass/LockLayout.java",
         "src/Common/java/org/vos/glass/ClockFace.java",
         "src/Common/java/org/vos/glass/ClockFont.java",
         "src/Common/java/org/vos/glass/DigitGlass.java",

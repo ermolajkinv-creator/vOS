@@ -1,0 +1,99 @@
+diff --git a/packages/SystemUI/AndroidManifest.xml b/packages/SystemUI/AndroidManifest.xml
+index a83e306..8f64f92 100644
+--- a/packages/SystemUI/AndroidManifest.xml
++++ b/packages/SystemUI/AndroidManifest.xml
+@@ -449,6 +449,7 @@
+         tools:replace="android:appComponentFactory"
+         android:appComponentFactory=".PhoneSystemUIAppComponentFactory"
+         android:enableOnBackInvokedCallback="true">
++        <meta-data android:name="org.vos.systemui.CLOCK_API" android:value="1" />
+         <!-- Keep theme in sync with SystemUIApplication.onCreate().
+              Setting the theme on the application does not affect views inflated by services.
+              The application theme is set again from onCreate to take effect for those views. -->
+diff --git a/packages/SystemUI/customization/Android.bp b/packages/SystemUI/customization/Android.bp
+index 3909b5a..708631b 100644
+--- a/packages/SystemUI/customization/Android.bp
++++ b/packages/SystemUI/customization/Android.bp
+@@ -29,6 +29,7 @@ android_library {
+         "src/**/*.aidl",
+         "src/**/*.java",
+         "src/**/*.kt",
++        ":vos-systemui-clock-sources",
+     ],
+     static_libs: [
+         "PlatformAnimationLib",
+diff --git a/packages/SystemUI/customization/src/com/android/systemui/shared/clocks/view/FlexClockViewGroup.kt b/packages/SystemUI/customization/src/com/android/systemui/shared/clocks/view/FlexClockViewGroup.kt
+index cd3f169..334a49c 100644
+--- a/packages/SystemUI/customization/src/com/android/systemui/shared/clocks/view/FlexClockViewGroup.kt
++++ b/packages/SystemUI/customization/src/com/android/systemui/shared/clocks/view/FlexClockViewGroup.kt
+@@ -54,6 +54,7 @@ class FlexClockViewGroup(clockCtx: FlexClockContext) :
+     // Does the current language have mono vertical size when displaying numerals
+     private var isMonoVerticalNumericLineSpacing = true
+     private val digitOffsets = mutableMapOf<Int, Float>()
++    private val vos = org.vos.systemui.VosKeyguardClock(this)
+
+     init {
+         setWillNotDraw(false)
+@@ -101,6 +102,7 @@ class FlexClockViewGroup(clockCtx: FlexClockContext) :
+
+     override fun onDraw(canvas: Canvas) {
+         logger.onDraw()
++        if (vos.draw(canvas)) return
+         children.forEach { child ->
+             canvas.withSave {
+                 translate(digitOffsets.getOrDefault(child.id, 0f), 0f)
+@@ -113,6 +115,7 @@ class FlexClockViewGroup(clockCtx: FlexClockContext) :
+     override fun refreshTime() {
+         logger.refreshTime()
+         children.forEach { textView -> textView.refreshText() }
++        vos.tick()
+     }
+
+     override fun onLocaleChanged(locale: Locale) {
+@@ -135,6 +138,7 @@ class FlexClockViewGroup(clockCtx: FlexClockContext) :
+     }
+
+     override fun animateDoze(isDozing: Boolean, isAnimated: Boolean) {
++        vos.setDozing(isDozing)
+         fun executeDozeAnimation() {
+             children.forEach { view -> view.animateDoze(isDozing, isAnimated) }
+         }
+diff --git a/packages/SystemUI/customization/src/com/android/systemui/shared/clocks/view/BitmapClockViewGroup.kt b/packages/SystemUI/customization/src/com/android/systemui/shared/clocks/view/BitmapClockViewGroup.kt
+index f2abd5e..ba04a0c 100644
+--- a/packages/SystemUI/customization/src/com/android/systemui/shared/clocks/view/BitmapClockViewGroup.kt
++++ b/packages/SystemUI/customization/src/com/android/systemui/shared/clocks/view/BitmapClockViewGroup.kt
+@@ -17,6 +17,7 @@
+ package com.android.systemui.shared.clocks.view
+
+ import android.annotation.SuppressLint
++import android.graphics.Canvas
+ import android.view.ViewGroup
+ import androidx.core.view.children
+ import com.android.systemui.customization.clocks.R
+@@ -34,6 +35,12 @@ import java.util.Locale
+ class BitmapClockViewGroup(clockCtx: FlexClockContext) :
+     DigitalClockViewGroup<BitmapClockView>(clockCtx) {
+
++    private val vos = org.vos.systemui.VosKeyguardClock(this)
++
++    override fun draw(canvas: Canvas) {
++        if (!vos.draw(canvas)) super.draw(canvas)
++    }
++
+     override val children: Sequence<BitmapClockView>
+         get() = (this as ViewGroup).children.filterIsInstance<BitmapClockView>()
+
+@@ -63,11 +70,13 @@ class BitmapClockViewGroup(clockCtx: FlexClockContext) :
+
+     override fun refreshTime() {
+         children.forEach { it.refreshText() }
++        vos.tick()
+     }
+
+     override fun onLocaleChanged(locale: Locale) {}
+
+     override fun animateDoze(isDozing: Boolean, isAnimated: Boolean) {
++        vos.setDozing(isDozing)
+         // tell the children to update their alpha/doze state
+         children.forEach { it.dozeFraction = if (isDozing) 1f else 0f }
+     }

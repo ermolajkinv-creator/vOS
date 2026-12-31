@@ -9,13 +9,13 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def verify_clock():
-    asset = 'assets/VosClock.ttf'
-    font = (ROOT / 'src/Common' / asset).read_bytes()
-    for package in ('Home', 'Studio'):
-        with zipfile.ZipFile(ROOT / f'work/vOS{package}.apk') as apk:
-            if apk.read(asset) != font:
-                raise ValueError(f'Clock typeface mismatch in {package}')
-    print('Home and Studio contain the same vOS Clock font as the product')
+    for asset in ("assets/VosClock.ttf", "assets/VosSystemClock.ttf"):
+        font = (ROOT / 'src/Common' / asset).read_bytes()
+        for package in ('Home', 'Studio'):
+            with zipfile.ZipFile(ROOT / f'work/vOS{package}.apk') as apk:
+                if apk.read(asset) != font:
+                    raise ValueError(f'Clock typeface mismatch in {package}')
+    print('Home and Studio contain the matching outline and SystemUI clock fonts')
 
 
 def verify_catalog():

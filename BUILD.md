@@ -19,7 +19,7 @@
   set -e
   test -f tools/rebuild.sh
   test -s art/bootanimation.zip
-  for tool in bash python java javac openssl avbtool bsdtar brotli unzip curl base64 \
+  for tool in bash python java javac openssl avbtool bsdtar brotli unzip curl \
     debugfs e2fsck resize2fs sha256sum cmp cp find
   do
     if ! command -v "$tool" >/dev/null
@@ -35,7 +35,7 @@
 
 ### Инструменты
 
-Этот блок загружает Android SDK Build-Tools 35.0.0, Android SDK Platform 35 ревизии 2, системный SDK 35 и avbroot 3.41.1. Он проверяет SHA-256 архивов до распаковки. Запустите его один раз в новой копии проекта.
+Этот блок загружает Android SDK Build-Tools 35.0.0, Android SDK Platform 35 ревизии 2 и avbroot 3.41.1. Он проверяет SHA-256 архивов до распаковки. Запустите его один раз в новой копии проекта.
 
 ```bash
 (
@@ -46,11 +46,7 @@
   curl -fL --retry 3 "$sdk/platform-35_r02.zip" -o platform.zip
   curl -fL --retry 3 -o avbroot.zip \
     https://github.com/chenxiaolong/avbroot/releases/download/v3.41.1/avbroot-3.41.1-x86_64-unknown-linux-gnu.zip
-  mkdir -p android-system-35
-  curl -fsSL --retry 3 'https://android.googlesource.com/platform/prebuilts/sdk/+/refs/heads/android17-release/35/system/android.jar?format=TEXT' \
-    | base64 -d > android-system-35/android.jar
   sha256sum --check <<'HASHES'
-ec648d55442d0a4b465c129ce124200a6ca7ce25351beacb96047739114058e4  android-system-35/android.jar
 bd3a4966912eb8b30ed0d00b0cda6b6543b949d5ffe00bea54c04c81e1561d88  build-tools.zip
 0988cacad01b38a18a47bac14a0695f246bc76c1b06c0eeb8eb0dc825ab0c8e0  platform.zip
 caff9f4e0cf35a10d5df4672b2f62b406b4328846a32ea8126bf57a71e440bc4  avbroot.zip
@@ -66,7 +62,7 @@ HASHES
 
 Сохраните имена каталогов из ZIP. Скрипты ожидают Build-Tools в `.build/android-15/`, а платформу SDK в `.build/android-35/`.
 
-Для установки обоев только на экран блокировки Studio использует системный метод `setWallpaperComponentWithFlags`. Локальная сборка берёт системные заголовки из `.build/android-system-35/android.jar`, а Soong использует `system_current`. В образе Studio размещена в `product/priv-app`. Файл [privapp-permissions-vOS.xml](src/privapp-permissions-vOS.xml) разрешает доступ к системным настройкам и выбор компонента живых обоев. При установке APK как обычного приложения эти функции недоступны.
+Studio и Home собираются с публичным SDK. Studio использует системную настройку `lock_screen_custom_clock_face` для записи параметров штатных часов. Для этого в образе есть [разрешение WRITE_SECURE_SETTINGS](src/privapp-permissions-vOS.xml). Сервис живых обоев и разрешение выбора компонента обоев не требуются.
 
 ### Исходные архивы
 
@@ -99,7 +95,7 @@ HASHES
 
 ## Шрифт часов
 
-При сборке используется готовый `src/Common/assets/VosClock.ttf`. Оба APK включают этот файл для предпросмотра и рабочего стола. Скрипт `tools/image.py` помещает шрифт в `/product/fonts`. В `/product/etc/fonts_customization.xml` он меняет только ссылку в семействе `google-sans-flex-clock`, сохраняя исходные оси и остальные семейства. В исходных образах выбранных версий это семейство использует штатный FlexClockController. Изменения не распространяются на шрифт обычного текста.
+В `src/Common/assets` есть два шрифта. Контуры `VosClock.ttf` нужны рабочему столу. Для блокировки `art/system_clock_font.py` добавляет к ним таблицы COLRv1 и CPAL. Готовый `VosSystemClock.ttf` попадает в раздел product под именем `/product/fonts/VosClock.ttf`. Скрипт `tools/image.py` связывает его только с семейством `google-sans-flex-clock` в `/product/etc/fonts_customization.xml`. Значения оси ROND 0 и 100 дают сплошную заливку, диапазоны 1–8 и 99–92 меняют прозрачность и яркость граней. Оба APK содержат те же два файла. Для воспроизведения сборки достаточно уже включённых TTF.
 
 Для изменения контуров отредактируйте `art/clock_font.py`. Готовый шрифт не требует установки Python-пакетов при сборке ROM. Для повторной генерации и теста в отдельном окружении с системной FreeType выполните
 
@@ -107,7 +103,9 @@ HASHES
 python3 -m venv .build/clock-env
 .build/clock-env/bin/python -m pip install fonttools==4.69.1 freetype-py==2.5.1
 .build/clock-env/bin/python art/clock_font.py
+.build/clock-env/bin/python art/system_clock_font.py
 .build/clock-env/bin/python art/test_clock_font.py
+.build/clock-env/bin/python art/test_system_clock_font.py
 python3 -m unittest tools.test_clock_fonts
 ```
 
@@ -129,7 +127,7 @@ python3 art/boot.py --preview
 Сохраните нужные прежние сборки отдельно. Скрипт перезаписывает одноимённые файлы в `work/`, `out/` и `reports/`. Все три исходных архива должны находиться на месте. Скрипт сам создаёт `work/`, `out/`, `reports/` и `.keys/`. Загрузка файлов в него не входит.
 
 ```bash
-unset PYTHONOPTIMIZE VOS_BUILD_TOOLS VOS_PLATFORM VOS_SYSTEM_PLATFORM
+unset PYTHONOPTIMIZE VOS_BUILD_TOOLS VOS_PLATFORM
 bash tools/rebuild.sh
 ```
 
@@ -152,3 +150,24 @@ bash tools/rebuild.sh
 Файлы `Android.bp` и `lineage/vos.mk` предназначены для отдельной интеграции в дерево LineageOS через `vendor/vos`. Скрипт `tools/rebuild.sh` их не использует. Сборка этих модулей через Soong не проверялась.
 
 При отдельной интеграции через Soong скопируйте шрифт в `$(TARGET_COPY_OUT_PRODUCT)/fonts/VosClock.ttf` и укажите это имя в существующем семействе `google-sans-flex-clock` конфигурации продукта. Скрипт `tools/image.py` выполняет эти операции только для трёх переупаковываемых образов.
+
+
+## Расширенные часы в исходниках LineageOS
+
+Этот вариант предназначен для полной сборки `lineage-24.0` с собственным SystemUI. В `tools/rebuild.sh` используются уже собранные базы. Изменить их Java-код через [оверлей ресурсов](https://source.android.com/docs/core/runtime/rros) нельзя. Включение только `vos.mk` или установка Studio отдельно не добавляют шейдер в SystemUI.
+
+1. В синхронизированном дереве Android поместите репозиторий в `vendor/vos`. В конфигурации продукта после LineageOS добавьте `$(call inherit-product, vendor/vos/lineage/vos.mk)`.
+2. В корне Android проверьте и примените патч. Если проверка не проходит, сопоставьте изменения с текущей версией контроллеров часов.
+
+```bash
+git -C frameworks/base apply --check "$PWD/vendor/vos/lineage/systemui-clock.patch"
+git -C frameworks/base apply "$PWD/vendor/vos/lineage/systemui-clock.patch"
+```
+
+3. В обычной среде сборки выполните `source build/envsetup.sh`, выберите продукт через `lunch`, соберите `m SystemUI vOSStudio vOSHome vOSShell vOSFramework` и затем полный образ целевого устройства. Подпись и разрешения SystemUI должны определяться этой же сборкой платформы.
+4. Чтобы использовать цветной шрифт и для компактных часов, добавьте `src/Common/assets/VosSystemClock.ttf` в системное семейство `google-sans-flex-clock` вашего продукта. Штатный механизм шрифтов зависит от устройства. Вариант на готовых базах выполняет это через `tools/image.py`.
+5. На тестовой системе откройте «Темы vOS» → «Блокировка» → «Часы vOS». Проверьте изменение размера и координат, смену пользователя, поворот, уведомления, переход в AOD и возврат. Проверьте оба формата времени и смену часового пояса.
+
+Патч добавляет в SystemUI метаданные `org.vos.systemui.CLOCK_API=1` и подключает [VosKeyguardClock](src/SystemUI/java/org/vos/systemui/VosKeyguardClock.java) к большому циферблату. Он использует текущее статичное изображение, которое SystemUI читает в фоновом потоке. Дополнительного окна или службы обоев нет. Если системный контейнер ограничивает размещение, часы вписываются в его границы. В компактном режиме, на AOD, при отсутствии доступного фона для рефракции или при ошибке остаётся штатная отрисовка.
+
+Проверено применение патча к исходникам LineageOS 24 и отдельная компиляция Java с системным SDK. Полная сборка и загрузка модифицированного SystemUI не проверены. Этот код не входит в три готовых тестовых образа.

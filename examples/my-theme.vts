@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "Мятный лёд",
+  "accent": "#36C7A6",
+  "wallpaper": 2,
+  "appearance": 0,
+  "glassEnabled": true,
+  "glass": 70,
+  "frosted": false,
+  "columns": 4,
+  "themedIcons": true,
+  "clock": 1,
+  "weight": 400,
+  "dial": "0,0,2,100,500,78,23,50,16,FFFFFF,B9FFF0,83,1,0,D6FFF6"
+}

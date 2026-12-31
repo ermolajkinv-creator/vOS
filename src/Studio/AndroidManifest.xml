@@ -2,8 +2,7 @@
   <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"/>
   <uses-permission android:name="android.permission.WRITE_SETTINGS"/>
   <uses-permission android:name="android.permission.SET_WALLPAPER"/>
-  <uses-permission android:name="android.permission.SET_WALLPAPER_COMPONENT"/>
-  <queries><intent><action android:name="android.service.wallpaper.WallpaperService"/></intent></queries>
+  <queries><package android:name="com.android.systemui"/></queries>
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
   <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
   <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
@@ -35,14 +34,8 @@
       <meta-data android:name="com.android.settings.keyhint" android:value="vos_studio"/>
     </activity>
     <activity android:name=".ControlActivity" android:exported="true" android:label="Центр управления" android:excludeFromRecents="true" android:launchMode="singleTop"/>
-    <service android:name=".LockWallpaper" android:label="@string/lock_wall_label"
-        android:exported="true" android:directBootAware="true" android:permission="android.permission.BIND_WALLPAPER">
-      <intent-filter><action android:name="android.service.wallpaper.WallpaperService"/></intent-filter>
-      <meta-data android:name="android.service.wallpaper" android:resource="@xml/lock_wallpaper"/>
-    </service>
     <receiver android:name=".LockState$Recovery" android:directBootAware="true" android:exported="false">
       <intent-filter>
-        <action android:name="android.intent.action.WALLPAPER_CHANGED"/>
         <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED"/>
         <action android:name="android.intent.action.BOOT_COMPLETED"/>
         <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>

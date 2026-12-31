@@ -20,7 +20,7 @@ public class StudioActivity extends GlassActivity {
     StyleGallery gallery;
     LinearLayout level,finishRow;
     TextView liquid,matte;
-    boolean shortcut;
+    boolean shortcut,extendedClock;
     ClockEditor editor;
     TextView[] grids=new TextView[3];
     TextView apply,percent;
@@ -34,6 +34,8 @@ public class StudioActivity extends GlassActivity {
     boolean busy;
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
+        LockState.migrate(this);
+        extendedClock=LockState.extended(this);
         dial=ClockDesign.read(Settings.Secure.getString(getContentResolver(),"vos_dial"),appearance);
         lockDial=LockState.current(this);
         lockRefraction=LockState.refraction(this);
@@ -78,7 +80,7 @@ public class StudioActivity extends GlassActivity {
             glassEnabled=checked;
             refresh();
             // The switch takes effect immediately, independently of wallpaper selection.
-            try{FirstBoot.put(this,"vos_glass_enabled",checked?1:0);}
+            try{FirstBoot.put(this,"vos_glass_enabled",checked?1:0);LockState.refreshGlass(this,checked);}
             catch(SecurityException e){toast("Изменение доступно в системной версии vOS");}
         });
         add(panel,glass,39,0);
@@ -186,7 +188,7 @@ public class StudioActivity extends GlassActivity {
     }
     void refresh(){
         backdrop();
-        lock.setText(lockDial==null?"Заменить обои блокировки":"Обои блокировки и часы vOS");
+        lock.setText("Применить обои и часы блокировки");
         restoring=true;glassSwitch.setChecked(glassEnabled);restoring=false;
         boolean material=Looks.glass(appearance)||lockDial!=null;
         level.setVisibility(material?View.VISIBLE:View.GONE);

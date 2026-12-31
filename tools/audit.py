@@ -22,7 +22,7 @@ def checkfile(d,path):
     assert fs.read(allow)==(root/'src/privapp-permissions-vOS.xml').read_bytes()
     assert 'system_file:s0' in fs.info(allow) and '0644' in fs.info(allow)
     clock=product+'/fonts/'+CLOCK_FONT
-    assert fs.read(clock)==(root/'src/Common/assets'/CLOCK_FONT).read_bytes()
+    assert fs.read(clock)==(root/'src/Common/assets/VosSystemClock.ttf').read_bytes()
     assert 'system_file:s0' in fs.info(clock) and '0644' in fs.info(clock)
     config=fs.read(product+'/etc/fonts_customization.xml')
     assert config==clock_fonts_xml(config)
@@ -35,14 +35,14 @@ def check_lock():
     import xml.etree.ElementTree as ET
     allow=ET.parse('src/privapp-permissions-vOS.xml')
     granted={p.attrib['name'] for p in allow.findall("./privapp-permissions[@package='org.vos.studio']/permission")}
-    expected={'android.permission.SET_WALLPAPER_COMPONENT','android.permission.WRITE_SECURE_SETTINGS'}
+    expected={'android.permission.WRITE_SECURE_SETTINGS'}
     assert granted==expected
     manifest=sp.check_output(['.build/android-15/aapt2','dump','xmltree','work/vOSStudio.apk','--file','AndroidManifest.xml'],text=True)
-    for name in expected|{'.LockWallpaper','android.permission.BIND_WALLPAPER','android.service.wallpaper.WallpaperService'}:
-        assert '"'+name+'"' in manifest,name
-    assert 'android.permission.BIND_NOTIFICATION_LISTENER_SERVICE' not in manifest
-    assert 'string/focal_area_target' in resources('work/vOSShell.apk')
-    print('Lock wallpaper service, permissions and SystemUI layout resource OK')
+    for name in expected:assert '"'+name+'"' in manifest,name
+    for name in ('SET_WALLPAPER_COMPONENT','BIND_WALLPAPER','LockWallpaper','BIND_NOTIFICATION_LISTENER_SERVICE'):
+        assert name not in manifest,name
+    assert 'string/focal_area_target' not in resources('work/vOSShell.apk')
+    print('SystemUI native clock, ordinary wallpaper and Studio permissions OK')
 
 check_lock()
 with tempfile.TemporaryDirectory(dir='work') as tmp:

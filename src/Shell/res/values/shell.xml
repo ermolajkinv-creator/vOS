@@ -1,6 +1,4 @@
 <resources>
-    <!-- Receive only the available rectangle below the lockscreen notification stack. -->
-    <string name="focal_area_target" translatable="false">org.vos.studio.LockWallpaper</string>
     <!-- These are dimensions consumed by the native SystemUI clock, QS and shade. -->
     <dimen name="large_clock_text_size">164dp</dimen>
     <dimen name="small_clock_text_size">74dp</dimen>

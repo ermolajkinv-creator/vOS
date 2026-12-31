@@ -138,7 +138,7 @@ class Ext4:
     def install(self,product):
         custom=f'{product}/etc/fonts_customization.xml'
         xml=clock_fonts_xml(self.read(custom) if self.exists(custom) else None)
-        self.write(f'{product}/fonts/{CLOCK_FONT}',root/'src/Common/assets'/CLOCK_FONT)
+        self.write(f'{product}/fonts/{CLOCK_FONT}',root/'src/Common/assets/VosSystemClock.ttf')
         self.write(custom,xml)
         for apk,folder in [('Home','app/vOSHome'),('Studio','priv-app/vOSStudio'),('Shell','overlay'),('Framework','overlay')]:
             file='vOS'+apk+'.apk'

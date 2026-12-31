@@ -17,7 +17,7 @@ android_app {
     srcs: ["src/Studio/java/**/*.java", "src/Common/java/**/*.java"],
     resource_dirs: ["src/Studio/res"],
     asset_dirs: ["themes", "src/Common/assets"],
-    sdk_version: "system_current",
+    sdk_version: "current",
     min_sdk_version: "33",
     target_sdk_version: "35",
     product_specific: true,
@@ -53,4 +53,18 @@ runtime_resource_overlay {
     resource_dirs: ["src/Framework/res"],
     product_specific: true,
     sdk_version: "current",
+}
+
+// Used by lineage/systemui-clock.patch only when compiling the Android tree.
+filegroup {
+    name: "vos-systemui-clock-sources",
+    visibility: ["//visibility:public"],
+    srcs: [
+        "src/SystemUI/java/org/vos/systemui/VosKeyguardClock.java",
+        "src/Common/java/org/vos/glass/ClockDesign.java",
+        "src/Common/java/org/vos/glass/ClockFace.java",
+        "src/Common/java/org/vos/glass/ClockFont.java",
+        "src/Common/java/org/vos/glass/DigitGlass.java",
+        "src/Common/java/org/vos/glass/Looks.java",
+    ],
 }

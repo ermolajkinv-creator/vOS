@@ -40,10 +40,8 @@ public class FirstBoot extends BroadcastReceiver {
         if(c.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS")!=0)
             throw new SecurityException("WRITE_SECURE_SETTINGS");
         WallpaperManager wm=c.getSystemService(WallpaperManager.class);
-        if(lock&&lockDial!=null)LockState.requireSupport(c);
-        boolean staticLock=lock&&lockDial==null;
-        if((wallpaper||staticLock) && wm.isWallpaperSupported() && wm.isSetWallpaperAllowed()){
-            int which=(wallpaper?WallpaperManager.FLAG_SYSTEM:0)|(staticLock?WallpaperManager.FLAG_LOCK:0);
+        if((wallpaper||lock) && wm.isWallpaperSupported() && wm.isSetWallpaperAllowed()){
+            int which=(wallpaper?WallpaperManager.FLAG_SYSTEM:0)|(lock?WallpaperManager.FLAG_LOCK:0);
             try(InputStream f=c.getResources().openRawResource(WALL[i])){
                 wm.setStream(f,null,true,which);
             }
@@ -65,7 +63,7 @@ public class FirstBoot extends BroadcastReceiver {
         put(c,"vos_frosted",frosted?1:0);
         put(c,"vos_glass",amount);put(c,"vos_columns",columns);
         if(lock)applyClock(c,i,accent,clock,weight,dial,lockDial,refraction);
-        else applyHome(c,dial);
+        else {applyHome(c,dial);LockState.refreshGlass(c,glassEnabled);}
         put(c,"vos_style",i);
         c.getSharedPreferences("studio",0).edit().putBoolean("installed",true).commit();
     }
@@ -74,7 +72,6 @@ public class FirstBoot extends BroadcastReceiver {
     }
     static void applyClock(Context c,int i,String accent,int clock,int weight,ClockDesign dial,ClockDesign lockDial,int refraction)throws Exception{
         String rgb=accent.substring(1).toUpperCase(java.util.Locale.ROOT);
-        if(lockDial!=null)LockState.requireSupport(c);
         {
             int[] colors={0xffe6f4ff,0xffffeadb,0xffdbffed,0xfff4e3ff,0xfff2f4fb,0xffe6f9ff,0xffffe2bf,0xffeeeeee,0xff99fff4,0xffffdfbc,0xffccff8b,0xffffc3d6};
             if(!rgb.equals(COLORS[i])){
@@ -88,7 +85,7 @@ public class FirstBoot extends BroadcastReceiver {
             axes.put(new JSONObject().put("key","slnt").put("value",-10*dial.italic));
             JSONObject face=new JSONObject().put("clockId","DEFAULT").put("seedColor",dial.lockColor==-1?colors[i]:dial.lockColor).put("axes",axes)
                 .put("metadata",new JSONObject().put("appliedTimestamp",System.currentTimeMillis()));
-            LockState.choose(c,i,lockDial,face,clock,refraction);
+            LockState.choose(c,lockDial,face,clock,refraction);
         }
         applyHome(c,dial);
         put(c,"vos_clock_weight",weight);

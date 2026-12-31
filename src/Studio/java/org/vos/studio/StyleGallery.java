@@ -161,10 +161,11 @@ final class StyleGallery {
         void update(){
             Bitmap bg=art(ui.style);image.setImageBitmap(bg);
             date.setTextColor(locked?ui.white:ui.dial.color);
-            boolean system=locked&&ui.lockDial==null;
+            boolean system=locked&&(ui.lockDial==null||!ui.extendedClock);
             time.setVisibility(system?VISIBLE:GONE);face.setVisibility(system?GONE:VISIBLE);
             if(system){
-                ClockEditor.lockStyle(time,ui.dial,ui.weight,ui.clock);
+                ClockEditor.lockStyle(time,ui.dial,ui.weight,ui.clock,
+                        ui.glassEnabled&&ui.lockDial!=null&&ui.lockDial.effect==2,ui.lockRefraction);
                 time.setFormat24Hour(ui.clock==1?"HH\nmm":"HH:mm");
                 time.setFormat12Hour(ui.clock==1?"hh\nmm":"h:mm");
                 time.setShadowLayer(4,0,1,0x50000000);
@@ -199,7 +200,7 @@ final class StyleGallery {
             int w=MeasureSpec.getSize(ws),h=MeasureSpec.getSize(hs);
             if(w>0&&h>0){
                 date.setTextSize(TypedValue.COMPLEX_UNIT_PX,w*.054f);
-                if(locked&&ui.lockDial!=null){
+                if(locked&&ui.extendedClock&&ui.lockDial!=null){
                     Rect frame=LockLayout.bounds(ui.lockDial,w,h);
                     date.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
                     place(date,w/13,h/19,w-w/9,w/13);

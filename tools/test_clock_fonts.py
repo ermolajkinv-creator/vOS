@@ -81,7 +81,7 @@ class ClockFontsTest(unittest.TestCase):
             location=product+'/etc/fonts_customization.xml'
             if product:fs.files[location]=HEAD+FAMILY+TAIL
             Ext4.install(fs,product)
-            self.assertEqual(fs.files[product+'/fonts/VosClock.ttf'].name,'VosClock.ttf')
+            self.assertEqual(fs.files[product+'/fonts/VosClock.ttf'].name,'VosSystemClock.ttf')
             self.check_registration(fs.files[location])
 
 

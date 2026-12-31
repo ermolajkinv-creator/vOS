@@ -23,22 +23,30 @@ index 3909b5a..708631b 100644
      static_libs: [
          "PlatformAnimationLib",
 diff --git a/packages/SystemUI/customization/src/com/android/systemui/shared/clocks/view/BitmapClockViewGroup.kt b/packages/SystemUI/customization/src/com/android/systemui/shared/clocks/view/BitmapClockViewGroup.kt
-index f2abd5e..84e9f94 100644
+index f2abd5e..d1c2328 100644
 --- a/packages/SystemUI/customization/src/com/android/systemui/shared/clocks/view/BitmapClockViewGroup.kt
 +++ b/packages/SystemUI/customization/src/com/android/systemui/shared/clocks/view/BitmapClockViewGroup.kt
-@@ -17,6 +17,7 @@
+@@ -17,6 +17,8 @@
  package com.android.systemui.shared.clocks.view
 
  import android.annotation.SuppressLint
 +import android.graphics.Canvas
++import android.view.MotionEvent
  import android.view.ViewGroup
  import androidx.core.view.children
  import com.android.systemui.customization.clocks.R
-@@ -34,6 +35,19 @@ import java.util.Locale
+@@ -34,6 +36,26 @@ import java.util.Locale
  class BitmapClockViewGroup(clockCtx: FlexClockContext) :
      DigitalClockViewGroup<BitmapClockView>(clockCtx) {
 
 +    private val vos = org.vos.systemui.VosKeyguardClock(this)
++
++    override fun onInterceptTouchEvent(event: MotionEvent): Boolean =
++        vos.intercept(event) || super.onInterceptTouchEvent(event)
++
++    @SuppressLint("ClickableViewAccessibility")
++    override fun onTouchEvent(event: MotionEvent): Boolean =
++        vos.touch(event) || super.onTouchEvent(event)
 +
 +    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
 +        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
@@ -54,7 +62,7 @@ index f2abd5e..84e9f94 100644
      override val children: Sequence<BitmapClockView>
          get() = (this as ViewGroup).children.filterIsInstance<BitmapClockView>()
 
-@@ -63,11 +77,13 @@ class BitmapClockViewGroup(clockCtx: FlexClockContext) :
+@@ -63,11 +85,13 @@ class BitmapClockViewGroup(clockCtx: FlexClockContext) :
 
      override fun refreshTime() {
          children.forEach { it.refreshText() }
@@ -69,18 +77,33 @@ index f2abd5e..84e9f94 100644
          children.forEach { it.dozeFraction = if (isDozing) 1f else 0f }
      }
 diff --git a/packages/SystemUI/customization/src/com/android/systemui/shared/clocks/view/FlexClockViewGroup.kt b/packages/SystemUI/customization/src/com/android/systemui/shared/clocks/view/FlexClockViewGroup.kt
-index cd3f169..5cdbae0 100644
+index cd3f169..a89d064 100644
 --- a/packages/SystemUI/customization/src/com/android/systemui/shared/clocks/view/FlexClockViewGroup.kt
 +++ b/packages/SystemUI/customization/src/com/android/systemui/shared/clocks/view/FlexClockViewGroup.kt
-@@ -54,6 +54,7 @@ class FlexClockViewGroup(clockCtx: FlexClockContext) :
+@@ -21,6 +21,7 @@ import android.graphics.Canvas
+ import android.icu.text.NumberFormat
+ import android.util.MathUtils.constrainedMap
+ import android.view.View
++import android.view.MotionEvent
+ import android.view.ViewGroup
+ import androidx.compose.ui.util.lerp
+ import androidx.core.graphics.withSave
+@@ -54,6 +55,14 @@ class FlexClockViewGroup(clockCtx: FlexClockContext) :
      // Does the current language have mono vertical size when displaying numerals
      private var isMonoVerticalNumericLineSpacing = true
      private val digitOffsets = mutableMapOf<Int, Float>()
 +    private val vos = org.vos.systemui.VosKeyguardClock(this)
++
++    override fun onInterceptTouchEvent(event: MotionEvent): Boolean =
++        vos.intercept(event) || super.onInterceptTouchEvent(event)
++
++    @SuppressLint("ClickableViewAccessibility")
++    override fun onTouchEvent(event: MotionEvent): Boolean =
++        vos.touch(event) || super.onTouchEvent(event)
 
      init {
          setWillNotDraw(false)
-@@ -68,6 +69,9 @@ class FlexClockViewGroup(clockCtx: FlexClockContext) :
+@@ -68,6 +77,9 @@ class FlexClockViewGroup(clockCtx: FlexClockContext) :
 
      override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
          super.onMeasure(widthMeasureSpec, heightMeasureSpec)
@@ -90,7 +113,7 @@ index cd3f169..5cdbae0 100644
          isDozeReadyToAnimate = true
          onAnimateDoze?.invoke()
          onAnimateDoze = null
-@@ -101,6 +105,7 @@ class FlexClockViewGroup(clockCtx: FlexClockContext) :
+@@ -101,6 +113,7 @@ class FlexClockViewGroup(clockCtx: FlexClockContext) :
 
      override fun onDraw(canvas: Canvas) {
          logger.onDraw()
@@ -98,7 +121,7 @@ index cd3f169..5cdbae0 100644
          children.forEach { child ->
              canvas.withSave {
                  translate(digitOffsets.getOrDefault(child.id, 0f), 0f)
-@@ -113,6 +118,7 @@ class FlexClockViewGroup(clockCtx: FlexClockContext) :
+@@ -113,6 +126,7 @@ class FlexClockViewGroup(clockCtx: FlexClockContext) :
      override fun refreshTime() {
          logger.refreshTime()
          children.forEach { textView -> textView.refreshText() }
@@ -106,7 +129,7 @@ index cd3f169..5cdbae0 100644
      }
 
      override fun onLocaleChanged(locale: Locale) {
-@@ -135,6 +141,7 @@ class FlexClockViewGroup(clockCtx: FlexClockContext) :
+@@ -135,6 +149,7 @@ class FlexClockViewGroup(clockCtx: FlexClockContext) :
      }
 
      override fun animateDoze(isDozing: Boolean, isAnimated: Boolean) {

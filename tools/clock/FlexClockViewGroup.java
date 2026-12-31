@@ -6,6 +6,7 @@ package com.android.systemui.shared.clocks.view;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.view.ViewGroup;
+import android.view.MotionEvent;
 import org.vos.systemui.VosKeyguardClock;
 
 public abstract class FlexClockViewGroup extends ViewGroup {
@@ -20,6 +21,12 @@ public abstract class FlexClockViewGroup extends ViewGroup {
     private VosKeyguardClock clock(){
         if(vos==null)vos=new VosKeyguardClock(this);
         return vos;
+    }
+    @Override public final boolean onInterceptTouchEvent(MotionEvent event){
+        return clock().intercept(event)||super.onInterceptTouchEvent(event);
+    }
+    @Override public final boolean onTouchEvent(MotionEvent event){
+        return clock().touch(event)||super.onTouchEvent(event);
     }
     @Override public final void onDraw(Canvas canvas){
         if(!clock().draw(canvas))drawDigits(canvas);

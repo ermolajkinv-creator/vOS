@@ -24,6 +24,6 @@ fetch a171ee4c734dd2da837e4b16be9df4661afab72a41adaf31eb84dfdaf936ca26 "$m/guava
 javac -cp "$d/lib/*" -d "$d/bin" tools/clock/ClockLink.java
 classes=$(mktemp -d "$d/classes.XXXXXXXX")
 javac -encoding UTF-8 -source 8 -target 8 -Xlint:-options -bootclasspath "$sdk" -classpath "$bt/core-lambda-stubs.jar" -d "$classes" \
-  tools/clock/FlexClockViewGroup.java src/SystemUI/java/org/vos/systemui/VosKeyguardClock.java \
-  src/Common/java/org/vos/glass/{ClockFace,ClockDesign,DigitGlass,ClockFont,Looks,LockLayout}.java
+  tools/clock/FlexClockViewGroup.java src/SystemUI/java/org/vos/systemui/{VosKeyguardClock,ClockEditSession,ClockPlacement}.java \
+  src/Common/java/org/vos/glass/{ClockFace,ClockDesign,DigitGlass,ClockFont,Looks,LockLayout,ClockTransform}.java
 "$bt/d8" --min-api 34 --lib "$sdk" --output "$d" $(find "$classes" -name '*.class')

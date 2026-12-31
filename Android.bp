@@ -61,6 +61,9 @@ filegroup {
     visibility: ["//visibility:public"],
     srcs: [
         "src/SystemUI/java/org/vos/systemui/VosKeyguardClock.java",
+        "src/SystemUI/java/org/vos/systemui/ClockEditSession.java",
+        "src/SystemUI/java/org/vos/systemui/ClockPlacement.java",
+        "src/Common/java/org/vos/glass/ClockTransform.java",
         "src/Common/java/org/vos/glass/ClockDesign.java",
         "src/Common/java/org/vos/glass/LockLayout.java",
         "src/Common/java/org/vos/glass/ClockFace.java",

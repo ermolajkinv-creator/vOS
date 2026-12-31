@@ -2,6 +2,16 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p reports
+(
+ classes=$(mktemp -d)
+ trap 'rm -rf -- "$classes"' EXIT
+ javac -encoding UTF-8 -d "$classes" \
+  src/Common/java/org/vos/glass/{Looks,ClockDesign,ClockTransform}.java \
+  src/Studio/java/org/vos/studio/ClockHandles.java \
+  src/Studio/tests/{ClockHandlesTest,ClockTransformTest}.java
+ java -cp "$classes" org.vos.studio.ClockHandlesTest
+ java -cp "$classes" org.vos.studio.ClockTransformTest
+) | tee reports/clock-gestures.txt
 for d in gsi maltose begonia; do
  cp "work/$d/pack.log" "reports/$d.log"
  cp "work/$d/components.json" "reports/$d.json"

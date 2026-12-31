@@ -46,6 +46,31 @@ def check_lock():
     assert 'string/focal_area_target' not in resources('work/vOSShell.apk')
     print('SystemUI native clock, ordinary wallpaper and Studio permissions OK')
 
+def check_clock_dex(merged, folder):
+    # Check actual definitions and call sites. Method references alone also
+    # appear in a stock ViewGroup's string table.
+    dex=Path(folder)/'classes4.dex'
+    dex.write_bytes(merged)
+    dump=run('.build/android-15/dexdump','-d','-n',dex).decode(errors='replace')
+    classes=set(re.findall(r"Class descriptor\s*:\s*'L([^']+);'",dump))
+    host='com/android/systemui/shared/clocks/view/FlexClockViewGroup'
+    for name in (host,'org/vos/systemui/VosKeyguardClock','org/vos/systemui/ClockEditSession',
+                 'org/vos/systemui/ClockPlacement','org/vos/glass/DigitGlass',
+                 'org/vos/glass/LockLayout','org/vos/glass/ClockTransform'):
+        assert name in classes,name
+    for setting in ('vos_lock_design','vos_keyguard_hold_edit'):
+        assert f'"{setting}"' in dump,setting
+    prefix=host.replace('/','.')+'.'
+    for method in ('drawDigits','measureDigitSize','dozeDigits'):
+        assert prefix+method+':' in dump,method
+    signature=':(Landroid/view/MotionEvent;)Z'
+    for method,callback in (('onInterceptTouchEvent','intercept'),('onTouchEvent','touch')):
+        _,found,tail=dump.partition(prefix+method+signature)
+        assert found,method
+        body=tail.partition('\n\n')[0]
+        assert 'Lorg/vos/systemui/VosKeyguardClock;.'+callback+signature in body,method
+        assert 'Landroid/view/ViewGroup;.'+method+signature in body,method
+
 def check_systemui(d, folder):
     name='maltose' if d=='maltose' else 'gsi'
     path='work/maltose/system_ext.vos.img' if d=='maltose' else (
@@ -59,10 +84,7 @@ def check_systemui(d, folder):
     assert verify_apk(systemui)==platform
     with zipfile.ZipFile(systemui) as z:
         assert z.read(MARKER)==b'1'
-        merged=z.read('classes4.dex')
-        for value in (b'/FlexClockViewGroup;',b'VosKeyguardClock;',b'DigitGlass;',b'LockLayout;',
-                      b'vos_lock_design',b'drawDigits',b'measureDigitSize',b'dozeDigits'):
-            assert value in merged,value
+        check_clock_dex(z.read('classes4.dex'),folder)
     run('.build/android-15/dexdump','-c',systemui)
     if d=='maltose':
         fs.folder.rmdir()

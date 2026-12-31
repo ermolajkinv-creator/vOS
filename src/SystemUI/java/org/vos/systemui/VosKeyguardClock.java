@@ -2,6 +2,8 @@ package org.vos.systemui;
 
 import android.animation.ValueAnimator;
 import android.app.ActivityManager;
+import android.app.KeyguardManager;
+import android.view.MotionEvent;
 import android.app.WallpaperManager;
 import android.content.BroadcastReceiver;
 import android.content.ContentResolver;
@@ -22,6 +24,7 @@ import java.util.List;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.os.UserHandle;
 import android.provider.Settings;
@@ -50,7 +53,10 @@ public final class VosKeyguardClock implements View.OnAttachStateChangeListener 
     private final View host;
     private final Handler main=new Handler(Looper.getMainLooper());
     private final int[] location=new int[2];
-    private final Rect box=new Rect();
+    private final Rect box=new Rect(),viewport=new Rect();
+    private final ClockEditSession editor;
+    private boolean editEnabled;
+    private String original,selectedFace;
     private Context user;
     private ClockFace face;
     private int lastX,lastY,screenW,screenH;
@@ -68,6 +74,9 @@ public final class VosKeyguardClock implements View.OnAttachStateChangeListener 
     private final BroadcastReceiver changes=new BroadcastReceiver(){
         @Override public void onReceive(Context c,Intent intent){
             String action=intent.getAction();
+            if(Intent.ACTION_SCREEN_OFF.equals(action)){
+                editor.cancel();ClockPlacement.cancelWaiting();return;
+            }
             if(Intent.ACTION_WALLPAPER_CHANGED.equals(action)||
                Intent.ACTION_CONFIGURATION_CHANGED.equals(action)||
                Intent.ACTION_USER_UNLOCKED.equals(action))reload();
@@ -78,6 +87,7 @@ public final class VosKeyguardClock implements View.OnAttachStateChangeListener 
     // display list. Update the texture's origin only on those frames.
     private final ViewTreeObserver.OnPreDrawListener preDraw=this::beforeDraw;
     private boolean beforeDraw(){
+        editor.checkVisibility();
         if(face!=null&&!dozing&&glass&&host.isShown()&&host.getWindowVisibility()==View.VISIBLE){
             host.getLocationInWindow(location);
             if(lastX!=location[0]||lastY!=location[1]){
@@ -90,9 +100,36 @@ public final class VosKeyguardClock implements View.OnAttachStateChangeListener 
     }
     public VosKeyguardClock(View host){
         this.host=host;
+        editor=new ClockEditSession(host,new ClockEditSession.Client(){
+            public boolean canStart(){
+                if(!editEnabled||user==null||dozing||face==null||design==null||
+                        host.getDisplay()==null||host.getDisplay().getDisplayId()!=0)return false;
+                return user.getSystemService(KeyguardManager.class).isKeyguardLocked()
+                        &&ActivityManager.getCurrentUser()==user.getUserId();
+            }
+            public void started(){ClockPlacement.cancelWaiting();}
+            public void userActivity(long when){
+                if(user==null||dozing)return;
+                try{
+                    user.getSystemService(PowerManager.class).userActivity(
+                            when,PowerManager.USER_ACTIVITY_EVENT_TOUCH,0);
+                }catch(RuntimeException failure){Log.w(TAG,"Clock touch activity unavailable",failure);}
+            }
+            public void save(ClockDesign draft){
+                ClockPlacement.confirm(user,original,selectedFace,draft);
+            }
+        });
         if(!"com.android.systemui".equals(host.getContext().getPackageName()))return;
         host.addOnAttachStateChangeListener(this);
         if(host.isAttachedToWindow())onViewAttachedToWindow(host);
+    }
+    public boolean intercept(MotionEvent event){
+        try{return editor.intercept(event);}
+        catch(RuntimeException failure){editor.cancel();Log.w(TAG,"Clock press ignored",failure);return false;}
+    }
+    public boolean touch(MotionEvent event){
+        try{return editor.touch(event);}
+        catch(RuntimeException failure){editor.cancel();Log.w(TAG,"Clock gesture cancelled",failure);return false;}
     }
     @Override public void onViewAttachedToWindow(View view){
         if(registered)return;
@@ -105,6 +142,8 @@ public final class VosKeyguardClock implements View.OnAttachStateChangeListener 
         }catch(RuntimeException failure){fallback(failure);}
     }
     private void clearUser(){
+        editor.reset();
+        editEnabled=false;original=null;selectedFace=null;
         ++revision;
         design=null;face=null;minute=-1;
         if(observing)user.getContentResolver().unregisterContentObserver(observer);
@@ -121,12 +160,13 @@ public final class VosKeyguardClock implements View.OnAttachStateChangeListener 
             f.addAction(Intent.ACTION_USER_UNLOCKED);
             f.addAction(Intent.ACTION_TIME_TICK);
             f.addAction(Intent.ACTION_SCREEN_ON);
+            f.addAction(Intent.ACTION_SCREEN_OFF);
             f.addAction(Intent.ACTION_TIME_CHANGED);
             f.addAction(Intent.ACTION_TIMEZONE_CHANGED);
             user.registerReceiver(changes,f,Context.RECEIVER_NOT_EXPORTED);
             wallObserver=true;
             ContentResolver resolver=user.getContentResolver();
-            for(String key:new String[]{DESIGN,GLASS,FACE}){
+            for(String key:new String[]{DESIGN,GLASS,FACE,ClockPlacement.ENABLED}){
                 resolver.registerContentObserver(Settings.Secure.getUriFor(key),false,observer);
                 observing=true;
             }
@@ -186,6 +226,7 @@ public final class VosKeyguardClock implements View.OnAttachStateChangeListener 
     private void reload(){
         Context c=user;
         if(c==null)return;
+        editor.reset();
         final int request=++revision;
         design=null;face=null;
         View root=host.getRootView();
@@ -214,6 +255,7 @@ public final class VosKeyguardClock implements View.OnAttachStateChangeListener 
                 ClockDesign d=ClockDesign.decode(cfg.getString("dial"));
                 int strength=cfg.optInt("refraction",72);
                 boolean enabled=Settings.Secure.getInt(r,GLASS,1)!=0;
+                boolean allow=Settings.Secure.getInt(r,ClockPlacement.ENABLED,1)!=0;
                 boolean lens=d.effect==2&&enabled;
                 if(request!=revision)return;
                 Rect crop=new Rect();
@@ -227,6 +269,7 @@ public final class VosKeyguardClock implements View.OnAttachStateChangeListener 
                     try{
                         face=new ClockFace(resources);
                         design=d;glass=lens;twentyFour=use24;
+                        original=raw;selectedFace=selected;editEnabled=allow;
                         face.wallpaperCrop(crop);
                         face.configure(d,image,enabled);
                         face.setRefraction(strength);
@@ -239,7 +282,7 @@ public final class VosKeyguardClock implements View.OnAttachStateChangeListener 
         });
     }
     private void fallback(Throwable error){
-        design=null;face=null;host.requestLayout();
+        editor.reset();design=null;face=null;host.requestLayout();
         Log.w(TAG,"Using the standard system clock",error);
         host.invalidate();
     }
@@ -261,7 +304,7 @@ public final class VosKeyguardClock implements View.OnAttachStateChangeListener 
     public void setDozing(boolean value){
         if(dozing==value)return;
         dozing=value;host.requestLayout();
-        if(value){started=0;host.invalidate();}
+        if(value){editor.reset();started=0;host.invalidate();}
         else{tick();wake();}
     }
     /** Expand the actual large clock host before layout. Never infer its geometry
@@ -282,20 +325,24 @@ public final class VosKeyguardClock implements View.OnAttachStateChangeListener 
         int w=host.getWidth(),h=host.getHeight();
         View root=host.getRootView();
         int sw=root.getWidth(),sh=root.getHeight();
-        if(sw<=0||sh<=0||sw>sh||w<sw*.75f||h<sh*.28f)return false;
+        if(sw<=0||sh<=0||sw>sh||w<sw*.75f||h<sh*.28f){editor.reset();return false;}
         int save=canvas.save();
         try{
             host.getLocationInWindow(location);
             lastX=location[0];lastY=location[1];
-            LockLayout.place(box,design,sw,sh,lastX,lastY,w,h);
+            LockLayout.viewport(viewport,sw,sh,lastX,lastY,w,h);
+            editor.frame(design,viewport,LockLayout.usable(sw,sh),box);
             if(box.isEmpty())return false;
             int width=box.width(),height=box.height();
             face.anchorToSurface(location[0]+box.left,location[1]+box.top,sw,sh);
             face.layout(0,0,width,height);
             float progress=started==0?1:Math.min(1,(SystemClock.uptimeMillis()-started)/640f);
             face.setWake(progress);
+            int content=canvas.save();
             canvas.translate(box.left,box.top);
             face.draw(canvas);
+            canvas.restoreToCount(content);
+            editor.draw(canvas);
             if(progress<1)host.postInvalidateOnAnimation();
             return true;
         }catch(RuntimeException|LinkageError failure){

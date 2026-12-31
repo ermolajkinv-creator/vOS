@@ -5,6 +5,7 @@ import org.vos.glass.Looks;
 import android.app.*;
 import org.vos.glass.ClockDesign;
 import android.content.*;
+import android.database.ContentObserver;
 import android.graphics.*;
 import android.graphics.drawable.*;
 import android.os.*;
@@ -32,12 +33,29 @@ public class StudioActivity extends GlassActivity {
     String themeName;
     LinearLayout footer;
     boolean busy;
+    private static final String HOLD_EDIT="vos_keyguard_hold_edit";
+    private String appliedLock;
+    private final ContentObserver placementObserver=new ContentObserver(new Handler(Looper.getMainLooper())){
+        @Override public void onChange(boolean self){
+            if(isDestroyed()||isFinishing())return;
+            ClockDesign saved=LockState.current(StudioActivity.this);
+            // Preserve a separate theme draft. Only refresh the still-applied face.
+            if(editor==null&&!busy&&lockDial!=null&&saved!=null&&
+                    lockDial.encode().equals(appliedLock)&&isCurrentStyle()){
+                lockDial=saved;
+                lockRefraction=LockState.refraction(StudioActivity.this);
+                gallery.update();
+            }
+            appliedLock=saved==null?null:saved.encode();
+        }
+    };
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
         LockState.migrate(this);
         extendedClock=LockState.extended(this);
         dial=ClockDesign.read(Settings.Secure.getString(getContentResolver(),"vos_dial"),appearance);
         lockDial=LockState.current(this);
+        appliedLock=lockDial==null?null:lockDial.encode();
         lockRefraction=LockState.refraction(this);
         shortcut=getIntent().getBooleanExtra("org.vos.editClock",false);
         weight=clamp(FirstBoot.read(this,"vos_clock_weight",400),200,800)/50*50;
@@ -112,6 +130,26 @@ public class StudioActivity extends GlassActivity {
             }
         });
         store=new VtsStore(this,b);
+        if(extendedClock){
+            getContentResolver().registerContentObserver(Settings.Secure.getUriFor(LockState.DESIGN),
+                    false,placementObserver);
+            LinearLayout placement=column();
+            placement.setPadding(dp(16),dp(10),dp(16),dp(14));
+            lens(placement,25,0);
+            Switch hold=new Switch(this);
+            hold.setText("Удержание часов на блокировке");
+            hold.setTextColor(white);hold.setTextSize(15);
+            hold.setChecked(FirstBoot.read(this,HOLD_EDIT,1)!=0);
+            hold.setOnClickListener(v->{
+                try{FirstBoot.put(this,HOLD_EDIT,hold.isChecked()?1:0);}
+                catch(SecurityException denied){
+                    hold.setChecked(!hold.isChecked());toast("Нет доступа к настройкам экрана блокировки");
+                }
+            });
+            add(placement,hold,44,0);
+            add(placement,txt("Удерживайте большие часы vOS. Перетащите их одним пальцем или измените размер двумя. Нажмите галочку и при необходимости разблокируйте телефон.",13,400,soft),-2,2);
+            add(page,placement,-2,14);
+        }
         add(page,pill("Выбрать домашний экран",this::requestHome),48,16);
         add(page,pill("Ещё настройки экрана блокировки",()->launch(new Intent(Settings.ACTION_DISPLAY_SETTINGS))),48,10);
         refresh();
@@ -149,6 +187,7 @@ public class StudioActivity extends GlassActivity {
         editor.open();
     }
     @Override protected void onDestroy(){
+        if(extendedClock)getContentResolver().unregisterContentObserver(placementObserver);
         if(editor!=null)editor.close();
         super.onDestroy();
     }

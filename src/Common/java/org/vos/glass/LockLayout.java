@@ -23,11 +23,20 @@ public final class LockLayout {
     }
     // A translated or clipped parent can have less room than the editor. Respect
     // both actual Keyguard limits and the reserved date and authentication bands.
-    public static void place(Rect out,ClockDesign d,int sw,int sh,int x,int y,int w,int h){
+    public static void viewport(Rect out,int sw,int sh,int x,int y,int w,int h){
         int area=usable(sw,sh),top=Math.round(sh*.116f),left=(sw-area)/2;
         int x0=Math.max(0,left-x),x1=Math.min(w,left+area-x);
         int y0=Math.max(0,top-y),y1=Math.min(h,top+vertical(sw,sh)-y);
         if(x0>=x1||y0>=y1){out.setEmpty();return;}
+        out.set(x0,y0,x1,y1);
+    }
+    public static void place(Rect out,ClockDesign d,int sw,int sh,int x,int y,int w,int h){
+        viewport(out,sw,sh,x,y,w,h);
+        placeIn(out,d,usable(sw,sh),out);
+    }
+    public static void placeIn(Rect out,ClockDesign d,int area,Rect view){
+        if(view.isEmpty()){out.setEmpty();return;}
+        int x0=view.left,x1=view.right,y0=view.top,y1=view.bottom;
         int width=Math.max(1,area*d.width/100),height=Math.max(1,area*d.height/100);
         float fit=Math.min(1f,Math.min((x1-x0)/(float)width,(y1-y0)/(float)height));
         width=Math.max(1,Math.round(width*fit));

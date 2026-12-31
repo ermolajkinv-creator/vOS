@@ -1,6 +1,7 @@
 package org.vos.studio;
 
 import android.app.*;
+import org.vos.glass.ClockDesign;
 import android.content.*;
 import android.graphics.Color;
 import android.provider.Settings;
@@ -10,15 +11,15 @@ import org.json.JSONArray;
 import java.io.InputStream;
 
 public class FirstBoot extends BroadcastReceiver {
-    static final int[] WALL={R.drawable.wall0,R.drawable.wall1,R.drawable.wall2,R.drawable.wall3,R.drawable.wall4};
-    static final String[] NAMES={"Лазурь","Персик","Мята","Ирис","Графит"};
-    static final String[] COLORS={"3979FF","FA6856","009D86","8861FC","737F91"};
+    static final int[] WALL={R.drawable.wall0,R.drawable.wall1,R.drawable.wall2,R.drawable.wall3,R.drawable.wall4,R.drawable.wall5,R.drawable.wall6,R.drawable.wall7};
+    static final String[] NAMES={"Лазурь","Персик","Мята","Ирис","Графит","Сияние","Мозаика","Точки"};
+    static final String[] COLORS={"3979FF","FA6856","009D86","8861FC","737F91","397CFF","B19AFF","E53D38"};
     static final String THEME="theme_customization_overlay_packages";
     static int read(Context c,String key,int fallback){
         try{return Settings.Secure.getInt(c.getContentResolver(),key,fallback);}
         catch(Exception e){return fallback;}
     }
-    static int style(Context c){return Math.max(0,Math.min(4,read(c,"vos_style",0)));}
+    static int style(Context c){return Math.max(0,Math.min(WALL.length-1,read(c,"vos_style",0)));}
     static String accent(Context c,int i){
         String fallback="#"+COLORS[i];
         try{
@@ -30,10 +31,10 @@ public class FirstBoot extends BroadcastReceiver {
         if(!Settings.Secure.putInt(c.getContentResolver(),key,n))throw new SecurityException(key);
     }
     static void apply(Context c,int i,int amount,int columns,int clock,int weight,boolean wallpaper,boolean lock)throws Exception{
-        apply(c,i,amount,columns,clock,weight,wallpaper,lock,"#"+COLORS[i],true,true);
+        apply(c,i,amount,columns,clock,weight,wallpaper,lock,"#"+COLORS[i],true,true,false,0,ClockDesign.defaults(0));
     }
     static void apply(Context c,int i,int amount,int columns,int clock,int weight,boolean wallpaper,
-                      boolean lock,String accent,boolean themedIcons,boolean glassEnabled)throws Exception{
+                      boolean lock,String accent,boolean themedIcons,boolean glassEnabled,boolean frosted,int mode,ClockDesign dial)throws Exception{
         if(!accent.matches("#[a-fA-F0-9]{6}"))throw new IllegalArgumentException("accent");
         String rgb=accent.substring(1).toUpperCase(java.util.Locale.ROOT);
         if(c.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS")!=0)
@@ -51,31 +52,41 @@ public class FirstBoot extends BroadcastReceiver {
         try{j=new JSONObject(raw);}catch(Exception e){j=new JSONObject();}
         String p="android.theme.customization.";
         j.put(p+"system_palette",rgb).put(p+"accent_color",rgb)
-            .put(p+"theme_style",i==4&&rgb.equals(COLORS[4])?"MONOCHROMATIC":"VIBRANT")
+            .put(p+"theme_style",mode==2||i==4&&rgb.equals(COLORS[4])?"MONOCHROMATIC":mode==1?"EXPRESSIVE":"VIBRANT")
             .put(p+"color_source","preset").put("_applied_timestamp",System.currentTimeMillis());
         j.remove(p+"color_index"); j.remove(p+"color_both");
         if(!Settings.Secure.putString(r,THEME,j.toString()))throw new SecurityException(THEME);
         if(!Settings.Secure.putString(r,"vos_accent","#"+rgb))throw new SecurityException("vos_accent");
         put(c,"vos_themed_icons",themedIcons?1:0);
         put(c,"vos_glass_enabled",glassEnabled?1:0);
+        put(c,"vos_appearance",mode);
+        put(c,"vos_frosted",frosted?1:0);
         put(c,"vos_glass",amount);put(c,"vos_columns",columns);
+        applyClock(c,i,accent,clock,weight,dial);
+        put(c,"vos_style",i);
+        c.getSharedPreferences("studio",0).edit().putBoolean("installed",true).commit();
+    }
+    static void applyClock(Context c,int i,String accent,int clock,int weight,ClockDesign dial)throws Exception{
+        ContentResolver r=c.getContentResolver();
+        String rgb=accent.substring(1).toUpperCase(java.util.Locale.ROOT);
+        if(!Settings.Secure.putString(r,"vos_dial",dial.encode()))throw new SecurityException("vos_dial");
         put(c,"lockscreen_use_double_line_clock",clock);
         if(android.os.Build.VERSION.SDK_INT>=36){
-            int[] colors={0xffe6f4ff,0xffffeadb,0xffdbffed,0xfff4e3ff,0xfff2f4fb};
+            int[] colors={0xffe6f4ff,0xffffeadb,0xffdbffed,0xfff4e3ff,0xfff2f4fb,0xffe6f9ff,0xffffe2bf,0xffeeeeee};
             if(!rgb.equals(COLORS[i])){
                 int color=Color.parseColor(accent);
                 colors[i]=Color.rgb(204+Color.red(color)/5,204+Color.green(color)/5,204+Color.blue(color)/5);
             }
             JSONArray axes=new JSONArray();
             axes.put(new JSONObject().put("key","wght").put("value",weight));
-            axes.put(new JSONObject().put("key","wdth").put("value",weight>600?70:100));
-            axes.put(new JSONObject().put("key","ROND").put("value",100));
-            JSONObject face=new JSONObject().put("clockId","DEFAULT").put("seedColor",colors[i]).put("axes",axes)
+            axes.put(new JSONObject().put("key","wdth").put("value",Math.min(clock==0?120:151,dial.lockWidth)));
+            axes.put(new JSONObject().put("key","ROND").put("value",dial.rounded*100));
+            axes.put(new JSONObject().put("key","slnt").put("value",-10*dial.italic));
+            JSONObject face=new JSONObject().put("clockId","DEFAULT").put("seedColor",dial.lockColor==-1?colors[i]:dial.lockColor).put("axes",axes)
                 .put("metadata",new JSONObject().put("appliedTimestamp",System.currentTimeMillis()));
             if(!Settings.Secure.putString(r,"lock_screen_custom_clock_face",face.toString()))throw new SecurityException("clock");
         }
-        put(c,"vos_clock_weight",weight);put(c,"vos_style",i);
-        c.getSharedPreferences("studio",0).edit().putBoolean("installed",true).commit();
+        put(c,"vos_clock_weight",weight);
     }
     @Override public void onReceive(Context c,Intent intent){
         if(!Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())||c.getSharedPreferences("studio",0).getBoolean("installed",false))return;

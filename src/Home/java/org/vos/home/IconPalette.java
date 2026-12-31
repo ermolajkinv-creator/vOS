@@ -14,9 +14,9 @@ final class IconPalette {
         float[] hsv=new float[3];
         Color.colorToHSV(seed,hsv);
         float chroma=hsv[1];
-        ink=tone(hsv,dark?.19f:.87f,dark?1:.54f,chroma);
-        highlight=tone(hsv,dark?.53f:.063f,dark?.44f:1,chroma);
-        shade=tone(hsv,dark?.77f:.24f,dark?.24f:.97f,chroma);
+        ink=accent==0xff888888?0xfff0f0eb:tone(hsv,dark?.19f:.87f,dark?1:.54f,chroma);
+        highlight=accent==0xff888888?0xff2a2a2c:tone(hsv,dark?.53f:.063f,dark?.44f:1,chroma);
+        shade=accent==0xff888888?0xff212123:tone(hsv,dark?.77f:.24f,dark?.24f:.97f,chroma);
     }
     private static int tone(float[] hsv,float sat,float value,float chroma){
         return Color.HSVToColor(new float[]{hsv[0],sat*Math.min(1,chroma*2.7f),value});

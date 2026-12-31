@@ -16,7 +16,20 @@ public final class SoftGlass extends Drawable {
         float amount, px=-9999, py=-9999, lx=-9999, ly=-9999;
         long began,ended;
         float originX,originY;
-        boolean down,enabled=true;
+        boolean down,enabled=true,frosted;
+        int appearance,accent;
+        public void style(int mode,int seed){
+            appearance=mode;accent=seed;
+            if(mode!=0)solid();
+        }
+        /** Switch materials without discarding the wallpaper or the current selection. */
+        public void frosted(boolean enabled){
+            if(frosted==enabled)return;
+            frosted=enabled;
+            for(SoftGlass g:surfaces.keySet()){
+                g.paint.setShader(null);g.shader=null;g.invalidateSelf();
+            }
+        }
         /** Solid mode skips light tracking, bitmap sampling and shader construction. */
         public void solid(){
             enabled=false;began=ended=0;down=false;
@@ -98,9 +111,9 @@ public final class SoftGlass extends Drawable {
         " float3 reflection=field.eval(p+n*scale*(6.0+edge*8.0)).rgb;\n"+
         " sampleColor=mix(sampleColor,reflection,edge*edge*0.27*strength);\n"+
         " float y=dot(sampleColor,float3(0.2126,0.7152,0.0722));\n"+
-        " float3 dyed=mix(float3(y),sampleColor,1.15);\n"+
-        " float3 surface=dyed*(0.92-0.44*smoothstep(0.23,1.0,y));\n"+
-        " surface+=float3(0.081,0.090,0.104)+0.084*(1.0-y);\n"+
+        " float3 dyed=mix(float3(y),sampleColor,1.27);\n"+
+        " float3 surface=dyed*(0.94-0.51*smoothstep(0.25,1.0,y));\n"+
+        " surface+=float3(0.086,0.091,0.097)+0.026*(1.0-y);\n"+
         " surface=mix(float3(0.19,0.22,0.30),surface,0.10+0.90*strength);\n"+
         " surface=mix(surface,tint,tintPower);\n"+
         " float2 light=normalize(float2(-0.67,-0.75)+glow*0.84*(finger-p)/(length(finger-p)+1.0));\n"+
@@ -109,16 +122,48 @@ public final class SoftGlass extends Drawable {
         " float border=1.0-smoothstep(0.0,1.12*scale,d);\n"+
         " float fresnel=pow(1.0-cosA,3.0);\n"+
         " float lower=smoothstep(-0.12,0.54,v.y/size.y);\n"+
-        " float haze=0.105*lower+0.069*edge+0.065*gauss(d/(3.8*scale));\n"+
+        " float haze=0.068*lower+0.038*edge+0.054*gauss(d/(3.2*scale));\n"+
         " float focus=0.078*edge*max(0.0,-cosine)*lower+0.04*shine*edge;\n"+
         " float catching=border*(0.19+0.47*shine+0.24*max(cosine,0.0))+fresnel*0.35;\n"+
-        " float response=0.31*hover+0.135*ripple+0.32*hover*edge;\n"+
+        " float response=0.295*hover+0.133*ripple+0.32*hover*edge;\n"+
         " float3 c=mix(surface,float3(1),clamp((catching+focus+haze+response)*(0.28+0.72*strength),0.0,0.96));\n"+
-        " float porcelain=1.0-0.015*edge-0.141*min(1.0,hover)-0.073*ripple;\n"+
+        " float porcelain=0.992-strength*(0.096+0.047*edge+0.12*min(1.0,hover)+0.08*ripple);\n"+
         " c=mix(c,float3(0.996,0.996,1.0),selectedMix*porcelain);\n"+
         " return half4(clamp(c,0.0,1.0),1.0);\n"+
         "}";
-    private static boolean supported=true;
+    // The source is already low-pass filtered. Four bilinear taps widen that blur
+    // without an offscreen layer, a per-frame bitmap, or separate RGB refraction.
+    private static final String FROST_AGSL=
+        "uniform shader field; uniform float2 size; uniform float radius; uniform float scale;\n"+
+        "uniform float strength; uniform float2 finger; uniform float2 tail; uniform float glow;\n"+
+        "uniform float2 origin; uniform float wave; uniform float3 tint; uniform float selectedMix; uniform float tintPower;\n"+
+        "half4 main(float2 p){\n"+
+        " float2 q=abs(p-0.5*size)-0.5*size+float2(radius);\n"+
+        " float d=max(0.0,radius-length(max(q,float2(0)))-min(0.0,max(q.x,q.y)));\n"+
+        " float2 a=float2(0.91,0.41)*scale*(16.0-6.0*strength);\n"+
+        " float2 b=float2(-a.y,a.x);\n"+
+        " float3 wall=(field.eval(p+a).rgb+field.eval(p-a).rgb+field.eval(p+b).rgb+field.eval(p-b).rgb)*0.25;\n"+
+        " float luma=dot(wall,float3(0.2126,0.7152,0.0722));\n"+
+        " float3 milk=float3(0.163,0.184,0.218)+0.318*luma/(0.5+luma);\n"+
+        " milk+=0.49*(wall-float3(luma));\n"+
+        " float3 base=mix(float3(0.287,0.322,0.378),milk,0.06+0.94*strength);\n"+
+        " base=mix(base,tint,tintPower);\n"+
+        " float top=1.0-p.y/size.y;\n"+
+        " float rim=1.0-smoothstep(0.0,1.24*scale,d);\n"+
+        " float edge=1.0-smoothstep(0.0,7.0*scale,d);\n"+
+        " float frost=(0.10+0.16*top)*rim+0.049*edge+0.038*top;\n"+
+        " float2 dp=(p-finger)/scale; float2 dt=(p-tail)/scale;\n"+
+        " float touch=glow*(0.092*exp(-dot(dp,dp)/2060.0)+0.045*exp(-dot(dt,dt)/3700.0));\n"+
+        " float pulse=(length(p-origin)/scale-wave*97.0)/29.0;\n"+
+        " touch+=0.038*exp(-pulse*pulse)*(1.0-wave);\n"+
+        " float3 coat=mix(base,float3(0.954,0.975,1.0),frost+touch);\n"+
+        " coat=mix(coat,float3(0.968,0.976,1.0),selectedMix*(0.98-0.081*strength));\n"+
+        // Interleaved gradient noise is anchored to the material, never to the animation clock.
+        " float grain=fract(52.982*fract(dot(floor(p),float2(0.06711056,0.00583715))))-0.5;\n"+
+        " coat+=grain*(0.039-0.018*selectedMix);\n"+
+        " return half4(clamp(coat,0.0,1.0),1.0);\n"+
+        "}";
+    private static boolean supported=true,frostSupported=true;
     final Scene scene;
     final View host;
     final int[] loc=new int[2];
@@ -149,12 +194,36 @@ public final class SoftGlass extends Drawable {
         scene.surfaces.put(this,Boolean.TRUE);
     }
     private void prepare(){
-        if(shader==null&&supported)try{shader=new RuntimeShader(AGSL);}
-        catch(IllegalArgumentException ex){supported=false;Log.e("vOSGlass","Using canvas material",ex);}
+        if(shader!=null||!(scene.frosted?frostSupported:supported))return;
+        try{shader=new RuntimeShader(scene.frosted?FROST_AGSL:AGSL);}
+        catch(IllegalArgumentException ex){
+            if(scene.frosted)frostSupported=false;else supported=false;
+            Log.e("vOSGlass","Using canvas material",ex);
+        }
     }
     boolean near(){
         float x=scene.px-loc[0],y=scene.py-loc[1],s=110*density;
         return x>=-s&&y>=-s&&x<=host.getWidth()+s&&y<=host.getHeight()+s;
+    }
+    /** A stable matte surface for software canvases, missing wallpapers and older GPU drivers. */
+    private void drawFrostFallback(Canvas c,float radius,float light){
+        paint.setStyle(Paint.Style.FILL);
+        float wallpaper=scene.amount*.34f;
+        if(input!=null&&scene.ambient!=null){
+            paint.setShader(input);paint.setAlpha(alpha);
+            c.drawRoundRect(rect,radius,radius,paint);
+        }
+        paint.setShader(null);paint.setColor(0xff485462);
+        paint.setAlpha(Math.round(alpha*(1-wallpaper)));
+        c.drawRoundRect(rect,radius,radius,paint);
+        paint.setColor(0xfff6f9ff);
+        paint.setAlpha(Math.round(alpha*(.053f+.09f*light+.81f*whiteLevel)));
+        c.drawRoundRect(rect,radius,radius,paint);
+        if(radius>0){
+            paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(1.34f*density);
+            paint.setAlpha(Math.round(alpha*.30f));c.drawRoundRect(rect,radius,radius,paint);
+            paint.setStyle(Paint.Style.FILL);
+        }
     }
     @Override public void draw(Canvas c){
         rect.set(getBounds());float w=rect.width(),h=rect.height();
@@ -162,11 +231,22 @@ public final class SoftGlass extends Drawable {
         float radius=Math.min(r,Math.min(w,h)*.5f);
         if(!scene.enabled){
             int fill=host.getHeight()>density*190?0xff243148:0xff354662;
+            int active=0xfffcfcff;
+            if(scene.appearance==1){
+                int seed=scene.accent;
+                int red=Color.red(seed),green=Color.green(seed),blue=Color.blue(seed);
+                int bias=host.getHeight()>density*190?19:31;
+                fill=Color.rgb(bias+red/5,bias+green/5,bias+blue/5);
+                active=Color.rgb(168+red/3,168+green/3,168+blue/3);
+            }else if(scene.appearance==2){
+                fill=host.getHeight()>density*190?0xff19191b:0xff2b2b2d;
+                active=0xffeeeeec;
+            }
             paint.setShader(null);paint.setStyle(Paint.Style.FILL);
-            paint.setColor(tint==0xfffcfcff?tint:fill);paint.setAlpha(alpha);
+            paint.setColor(tint==0xfffcfcff?active:fill);paint.setAlpha(alpha);
             c.drawRoundRect(rect,radius,radius,paint);return;
         }
-        prepare();
+        if(c.isHardwareAccelerated()&&scene.ambient!=null)prepare();
         host.getLocationInWindow(loc);
         float x=scene.px-loc[0],y=scene.py-loc[1];
         long t=SystemClock.uptimeMillis();
@@ -175,7 +255,8 @@ public final class SoftGlass extends Drawable {
         float light=near()?(scene.down?response:response*response):0;
         lit=light>0;
         boolean selectedMix=tint==0xfffcfcff;
-        if(shader!=null&&c.isHardwareAccelerated()&&scene.ambient!=null&&radius>0){
+        boolean useShader=shader!=null&&c.isHardwareAccelerated()&&scene.ambient!=null&&(radius>0||scene.frosted);
+        if(useShader||(scene.frosted&&scene.ambient!=null)){
             Bitmap b=scene.ambient;
             if(input==null){
                 input=new BitmapShader(b,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP);
@@ -187,6 +268,8 @@ public final class SoftGlass extends Drawable {
             transform.setScale(s,s);
             transform.postTranslate((rw-s*b.getWidth())*.5f-loc[0],(rh-s*b.getHeight())*.5f-loc[1]);
             input.setLocalMatrix(transform);
+        }
+        if(useShader){
             shader.setInputShader("field",input);
             shader.setFloatUniform("size",w,h);
             shader.setFloatUniform("radius",radius);
@@ -201,6 +284,8 @@ public final class SoftGlass extends Drawable {
             shader.setFloatUniform("tint",Color.red(tint)/255f,Color.green(tint)/255f,Color.blue(tint)/255f);
             shader.setFloatUniform("tintPower",selectedMix?0f:Color.alpha(tint)/255f);
             paint.setShader(shader);paint.setAlpha(alpha);c.drawRoundRect(rect,radius,radius,paint);
+        }else if(scene.frosted){
+            drawFrostFallback(c,radius,light);
         }else{
             paint.setShader(null);paint.setColor(selectedMix?tint:Color.argb(174-(int)(127*scene.amount),58,78,111));
             c.drawRoundRect(rect,radius,radius,paint);

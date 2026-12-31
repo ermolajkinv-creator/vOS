@@ -34,14 +34,16 @@ public final class HomeOrderTest {
         }
         must(folderIds.equals(order.folders.keySet()),"Orphan folder");
         must(actual.equals(installed),"Lost a pin");
-        for (int cols : new int[]{4,5,6,4}) {
+        for (int cols : new int[]{4,5,6,4,2,3,30}) {
             HashSet<String> placed = new HashSet<>(), cells = new HashSet<>();
             for (HomeOrder.Slot slot : order.layout(cols)) {
                 HomeOrder.Folder f = order.folders.get(slot.key);
-                must(slot.span==(f!=null && f.large?2:1), "Incorrect span");
+                HomeOrder.FolderSize size = f == null ? HomeOrder.FolderSize.COMPACT : f.size;
+                must(slot.spanX == Math.min(size.width,cols) && slot.spanY == size.height, "Incorrect span");
+                must(slot.x>=0 && slot.y>=0, "Negative position");
                 must(placed.add(slot.key), "Repeated tile");
-                for (int x=slot.x; x<slot.x + slot.span; x++)
-                    for (int y=slot.y; y<slot.y + slot.span; y++)
+                for (int x=slot.x; x<slot.x + slot.spanX; x++)
+                    for (int y=slot.y; y<slot.y + slot.spanY; y++)
                         must(x<cols && cells.add(x+","+y), "Clipped or overlapping tiles");
             }
             must(placed.equals(new HashSet<>(order.home)), "Missing tile");
@@ -53,6 +55,8 @@ public final class HomeOrderTest {
         restored.restore(String.join("\n",original.home),String.join("\n",original.dock),
                 original.encodeFolders(), installed);
         validate(restored,installed);
+        for (HomeOrder.Folder f : restored.folders.values())
+            must(original.folders.get(f.id).size == f.size, "Folder size lost");
         return restored;
     }
 
@@ -65,18 +69,18 @@ public final class HomeOrderTest {
         HomeOrder.Folder f = order.container("a");
         must(f != null && f.members.equals(Arrays.asList("a","b")), "Could not create folder");
         f.rename("  Избранное\t✨\n  ");
-        f.large = true;
+        f.size = HomeOrder.FolderSize.LARGE;
         order.drop("c",f.id,"Папка");
         order.add(f,"b");
         order.add(f,f.id);
         order.drop("phone",f.id,"Папка");
         must(order.dock.equals(Arrays.asList("phone")),"Dock must not consume folders");
         order.drop("e","d","Вторая");
-        order.container("d").large = true;
+        order.container("d").size = HomeOrder.FolderSize.WIDE;
         order.swap(f.id,"f");
         order = roundTrip(order,apps);
         f = order.container("a");
-        must(f.large && f.name.equals("Избранное ✨"),"Folder title or size missing");
+        must(f.size == HomeOrder.FolderSize.LARGE && f.name.equals("Избранное ✨"),"Folder title or size missing");
         must(f.members.equals(Arrays.asList("a","b","c")), "Member order changed");
         order.reorder(f,"c","a");
         must(f.members.equals(Arrays.asList("c","b","a")), "Reorder inside folder");
@@ -103,12 +107,50 @@ public final class HomeOrderTest {
             many.pin(id,false,null);
             if (i%3 == 2) {
                 many.drop(id,"app"+(i-1),"Игры");
-                many.container(id).large = true;
+                HomeOrder.FolderSize[] sizes = HomeOrder.FolderSize.values();
+                many.container(id).size = sizes[(i/3)%sizes.length];
             }
         }
         roundTrip(many,apps);
         System.out.println("Folders, drag targets, persistence, uninstall, resize and reflow passed");
     }
+    private static void sizes() {
+        HashSet<String> installed = new HashSet<>(Arrays.asList("a","b","c","d","e","f","g"));
+        HomeOrder order = new HomeOrder();
+        order.restore("folder:a\nfolder:b\nfolder:c\ng","","folder:a\t0\tOne\ta\tb\n" +
+                "folder:b\t1\tTwo\tc\td\nfolder:c\t8×9\tThree\te\tf\n", installed);
+        validate(order,installed);
+        must(order.container("a").size == HomeOrder.FolderSize.COMPACT, "Old compact flag");
+        must(order.container("c").size == HomeOrder.FolderSize.LARGE, "Old large flag");
+        must(order.container("e").size == HomeOrder.FolderSize.COMPACT, "Invalid footprint");
+        int[][] spans = {{1,1},{1,2},{2,1},{2,2},{4,2}};
+        HomeOrder.FolderSize[] sizes = HomeOrder.FolderSize.values();
+        must(sizes.length == spans.length, "Missing folder shapes");
+        for (int i=0; i<sizes.length; i++) {
+            HomeOrder.FolderSize size = sizes[i];
+            int x = spans[i][0], y = spans[i][1];
+            must(size.label().equals(x+"×"+y), "Wrong picker label");
+            must(size.shortcuts(15) == x*y-1, "Missing open cell");
+            must(size.shortcuts(2) == Math.min(2,x*y-1), "Shortcut without app");
+            order.container("a").size = size;
+            for (HomeOrder.FolderSize next : sizes) {
+                order.container("c").size = next;
+                order = roundTrip(order, installed);
+                HomeOrder.Slot first = order.layout(4).get(0);
+                must(first.x==0 && first.y==0 && first.spanX==x && first.spanY==y,
+                        "Footprint mismatch " + size);
+            }
+        }
+        // A wide folder must start below a partial row on a 4-column screen.
+        order.container("a").size = HomeOrder.FolderSize.TALL;
+        order.container("c").size = HomeOrder.FolderSize.PANORAMA;
+        HomeOrder.Slot wide = order.layout(4).get(1);
+        must(wide.x==0 && wide.y==2, "Overlaps preceding vertical folder");
+        wide = order.layout(5).get(1);
+        must(wide.x==1 && wide.y==0, "Did not reclaim available columns");
+        System.out.println("Five folder sizes, shortcuts, legacy flags and mixed layouts passed");
+    }
+
     public static void main(String[] args) {
         HomeOrder order = new HomeOrder();
         order.pin("studio",false,null);
@@ -131,6 +173,7 @@ public final class HomeOrderTest {
         order.remove("studio");
         check(order,new String[]{"phone","clock"},new String[]{"camera"});
         folders();
+        sizes();
         System.out.println("Pinning, removing, moving, replacing and swapping passed");
     }
 }

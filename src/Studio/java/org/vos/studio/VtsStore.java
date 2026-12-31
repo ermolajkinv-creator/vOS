@@ -133,7 +133,7 @@ final class VtsStore {
     private void collection(){
         LinearLayout row=null;
         int n=0;
-        for(String file:new String[]{"lagoon.vts","dusk.vts","matcha.vts","apricot.vts"}){
+        for(String file:new String[]{"frost.vts","expressive.vts","dots.vts","aurora.vts","twilight.vts","lagoon.vts","dusk.vts","matcha.vts","apricot.vts"}){
             VtsTheme theme;
             try(InputStream input=ui.getAssets().open(file)){theme=VtsTheme.parse(input);}
             catch(IOException unavailable){continue;}
@@ -157,7 +157,8 @@ final class VtsStore {
             title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);
             title.setAutoSizeTextTypeUniformWithConfiguration(11,14,1,2);
             ui.add(labels,title,35,0);
-            TextView glass=ui.txt(theme.glassEnabled?theme.glass+" %":"Без стекла",12,420,ui.soft);
+            TextView glass=ui.txt(theme.material(),12,420,ui.soft);
+            glass.setSingleLine(true);glass.setAutoSizeTextTypeUniformWithConfiguration(9,12,1,2);
             glass.setCompoundDrawablePadding(ui.dp(6));swatch(glass,theme.accent,13);
             ui.add(labels,glass,18,4);
             ui.flex(card,labels,-2,9);
@@ -263,7 +264,7 @@ final class VtsStore {
                     reading=false;
                     if(ui.isFinishing()||ui.isDestroyed())return;
                     new AlertDialog.Builder(ui).setTitle("Импортировать «"+theme.name+"»?")
-                        .setMessage(FirstBoot.NAMES[theme.wallpaper]+"  ·  "+theme.accent+"\n"+(theme.glassEnabled?"Стекло "+theme.glass+" %":"Без стекла")+"  ·  Сетка "+theme.columns+" в ряд\n\nТема откроется для просмотра. Чтобы изменить оформление телефона, нажмите «Применить тему».")
+                        .setMessage(FirstBoot.NAMES[theme.wallpaper]+"  ·  "+theme.accent+"\n"+theme.material()+"  ·  Сетка "+theme.columns+" в ряд\n\nТема откроется для просмотра. Чтобы изменить оформление телефона, нажмите «Применить тему».")
                         .setNegativeButton("Отмена",null).setPositiveButton("Импортировать",(d,w)->{
                             save(theme);ui.preview(theme,true);
                         }).show();

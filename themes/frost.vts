@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "name": "Иней",
+  "accent": "#87B5EF",
+  "wallpaper": 5,
+  "glass": 58,
+  "columns": 4,
+  "clock": 1,
+  "weight": 500,
+  "themedIcons": true,
+  "glassEnabled": true,
+  "frosted": true,
+  "appearance": 0
+}

@@ -34,8 +34,8 @@
     <string name="folder">Folder</string>
     <string name="open_folder">Open folder</string>
     <string name="rename">Rename</string>
-    <string name="large_folder">Enlarge to 2 × 2</string>
-    <string name="compact_folder">Shrink to 1 × 1</string>
+    <string name="folder_size">Folder size</string>
+    <string name="folder_size_option">Folder size %1$s</string>
     <string name="unpack">Dissolve folder</string>
     <string name="folder_add">Add apps</string>
     <string name="folder_edit">Edit</string>
@@ -44,4 +44,7 @@
     <string name="group_with">Create with %1$s</string>
     <string name="extract">Move to Home</string>
     <string name="no_more">All apps are in folders or the dock</string>
+    <string name="clock_design">Clock style</string>
+    <string name="dock_clear">Hide dock background</string>
+    <string name="dock_glass">Show dock background</string>
 </resources>

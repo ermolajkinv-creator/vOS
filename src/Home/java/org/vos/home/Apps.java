@@ -130,16 +130,19 @@ final class Apps {
     }
 
     private volatile IconPalette palette;
-    boolean updatePalette(int style,boolean enabled) {
-        final int[] defaults={0xff3979ff,0xfffa6856,0xff009d86,0xff8861fc,0xff737f91};
+    private volatile int look;
+    boolean updatePalette(int style,boolean enabled,int mode) {
+        final int[] defaults={0xff3979ff,0xfffa6856,0xff009d86,0xff8861fc,0xff737f91,0xff397cff,0xffb19aff,0xffe53d38};
         int seed=defaults[style];
         try {
             String saved=android.provider.Settings.Secure.getString(context.getContentResolver(),"vos_accent");
             if(saved!=null&&saved.matches("#[a-fA-F0-9]{6}"))seed=Color.parseColor(saved);
         } catch(SecurityException ignored) {}
-        boolean night=context.getResources().getConfiguration().isNightModeActive();
+        if(mode==2)seed=0xff888888;
+        boolean night=mode==2||context.getResources().getConfiguration().isNightModeActive();
         IconPalette prev=palette;
-        if(enabled?(prev!=null&&prev.seed==seed&&prev.night==night):prev==null)return false;
+        if(look==mode && (enabled?(prev!=null&&prev.seed==seed&&prev.night==night):prev==null))return false;
+        look=mode;
         palette=enabled?new IconPalette(seed,night):null;
         clearCache();
         return true;
@@ -158,7 +161,7 @@ final class Apps {
         Bitmap image = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(image);
         Path mask = new Path();
-        float r = size*.275f;
+        float r = size*(look==2?.5f:look==1?.36f:.275f);
         mask.addRoundRect(0,0,size,size,r,r,Path.Direction.CW);
         canvas.save();
         canvas.clipPath(mask);

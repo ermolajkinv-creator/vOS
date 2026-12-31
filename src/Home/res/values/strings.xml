@@ -34,8 +34,8 @@
     <string name="folder">Папка</string>
     <string name="open_folder">Открыть папку</string>
     <string name="rename">Переименовать</string>
-    <string name="large_folder">Увеличить до 2 × 2</string>
-    <string name="compact_folder">Уменьшить до 1 × 1</string>
+    <string name="folder_size">Размер папки</string>
+    <string name="folder_size_option">Размер папки %1$s</string>
     <string name="unpack">Расформировать папку</string>
     <string name="folder_add">Добавить</string>
     <string name="folder_edit">Изменить</string>
@@ -44,4 +44,7 @@
     <string name="group_with">Создать с «%1$s»</string>
     <string name="extract">Вынести на рабочий стол</string>
     <string name="no_more">Все приложения уже в папках или на панели</string>
+    <string name="clock_design">Стиль часов</string>
+    <string name="dock_clear">Скрыть подложку дока</string>
+    <string name="dock_glass">Показать подложку дока</string>
 </resources>

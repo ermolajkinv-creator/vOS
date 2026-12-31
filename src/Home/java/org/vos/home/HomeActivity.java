@@ -2,6 +2,8 @@ package org.vos.home;
 
 import android.app.Activity;
 import org.vos.glass.SoftGlass;
+import org.vos.glass.ClockDesign;
+import org.vos.glass.ClockFace;
 import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.*;
@@ -34,7 +36,7 @@ public final class HomeActivity extends Activity {
     private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
     private static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
     private static final String STUDIO = "org.vos.studio";
-    private static final String[] KEYS = {"vos_style","vos_glass","vos_columns","vos_accent","vos_themed_icons","vos_glass_enabled"};
+    private static final String[] KEYS = {"vos_style","vos_glass","vos_columns","vos_accent","vos_themed_icons","vos_glass_enabled","vos_dial","vos_appearance","vos_frosted"};
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final HomeOrder order = new HomeOrder();
@@ -50,6 +52,13 @@ public final class HomeActivity extends Activity {
     private EditText search;
     private TextView find, empty, cancel;
     private ImageView controls;
+    private ClockFace dial;
+    private ClockDesign design=ClockDesign.defaults(0);
+    private String recipe;
+    private int appearance,accent;
+    private boolean frosted;
+    private TextClock calendar;
+    private LinearLayout clockBox;
     private Bitmap lens;
     private final SoftGlass.Scene light=new SoftGlass.Scene();
     private int style = -1, strength, columns = 4;
@@ -103,8 +112,8 @@ public final class HomeActivity extends Activity {
         t.setShadowLayer(dp(4), 0, dp(1), 0x90000000);
     }
     private void glass(View v, int radius, boolean panel) {
-        if(panel&&!glassEnabled)v.setBackgroundColor(0xff172236);
-        else if(panel)v.setBackground(new Glass(v,lens,Math.max(style,0),strength,dp(radius),true));
+        if(panel&&!glassEnabled)v.setBackgroundColor(appearance==2?0xff090909:0xff172236);
+        else if(panel&&!frosted)v.setBackground(new Glass(v,lens,Math.max(style,0),strength,dp(radius),true));
         else v.setBackground(new SoftGlass(v,light,dp(radius),0));
     }
     private int setting(String key, int fallback, int low, int high) {
@@ -156,21 +165,34 @@ public final class HomeActivity extends Activity {
     }
 
     private void pullTheme() {
-        int next = setting(KEYS[0],0,0,4);
+        int next = setting(KEYS[0],0,0,7);
         int glass = setting(KEYS[1],75,0,100);
         int count = setting(KEYS[2],4,4,6);
-        boolean colorsChanged = apps.updatePalette(next, setting("vos_themed_icons",1,0,1)==1);
-        boolean enabled=setting("vos_glass_enabled",1,0,1)!=0;
-        if (glassEnabled==enabled && !colorsChanged && style == next && glass == strength && columns == count) return;
-        boolean reloadLens=enabled && (!glassEnabled||style!=next);
+        int mode=setting("vos_appearance",0,0,2);
+        String code=null;
+        int seed=0xff3979ff;
+        try{
+            code=Settings.Secure.getString(getContentResolver(),"vos_dial");
+            String hex=Settings.Secure.getString(getContentResolver(),"vos_accent");
+            if(hex!=null)seed=Color.parseColor(hex);
+        }catch(RuntimeException ignored){}
+        boolean frost=setting("vos_frosted",0,0,1)!=0;
+        boolean changed=frost!=frosted||mode!=appearance||!TextUtils.equals(code,recipe)||seed!=accent;
+        appearance=mode;recipe=code;accent=seed;
+        design=ClockDesign.read(code,mode);
+        boolean colorsChanged = apps.updatePalette(next, setting("vos_themed_icons",1,0,1)==1,mode);
+        boolean enabled=mode==0&&setting("vos_glass_enabled",1,0,1)!=0;
+        if (!changed && glassEnabled==enabled && !colorsChanged && style == next && glass == strength && columns == count) return;
+        boolean reloadLens=enabled && (!glassEnabled||style!=next||frost!=frosted);
+        frosted=frost;
         glassEnabled=enabled;
         if(!enabled)lens=null;
         if (reloadLens) {
             lens = null;
             worker.execute(() -> {
-                Bitmap result = Glass.lensSource(getApplicationContext(), next);
+                Bitmap result = Glass.lensSource(getApplicationContext(),next,frost);
                 ui.post(() -> {
-                    if (!glassEnabled || style != next || isDestroyed()) return;
+                    if (!glassEnabled || style != next || frosted!=frost || isDestroyed()) return;
                     lens = result;
                     refreshGlass();
                 });
@@ -184,8 +206,11 @@ public final class HomeActivity extends Activity {
     }
 
     private void refreshGlass() {
+        light.style(appearance,accent);light.frosted(frosted);
         if(glassEnabled)light.set(lens,strength);else light.solid();
-        glass(dock, compact ? 25 : 31, false);
+        dial.configure(design,glassEnabled?lens:null,glassEnabled);
+        if(prefs.getBoolean("dockGlass",false))glass(dock, compact ? 25 : 31, false);
+        else dock.setBackground(null);
         glass(find, 19, false);
         glass(controls, 26, false);
         glass(drawer, 0, true);
@@ -202,6 +227,7 @@ public final class HomeActivity extends Activity {
     private void resize() {
         if (isDestroyed()) return;
         compact = height > 0 && height-top-bottom < dp(550);
+        alignClock();
         header.setVisibility(!compact && prefs.getBoolean("clock",true) ? View.VISIBLE : View.GONE);
         grid.setNumColumns(columns);
         padding();
@@ -312,34 +338,24 @@ public final class HomeActivity extends Activity {
         home.addView(scroll,lp(MATCH,0,1));
         header = row(true);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(15),dp(25),dp(12),dp(16));
-        LinearLayout timeBox = row(false);
-        TextClock clock = new TextClock(this);
-        clock.setFormat12Hour("h:mm");
-        clock.setFormat24Hour("HH:mm");
-        clock.setTypeface(Typeface.create("sans-serif-light",Typeface.NORMAL));
-        clock.setLetterSpacing(-.063f);
-        clock.setTextColor(Color.WHITE);
-        clock.setIncludeFontPadding(false);
-        clock.setSingleLine(true);
-        clock.setAutoSizeTextTypeUniformWithConfiguration(43,83,1,TypedValue.COMPLEX_UNIT_DIP);
-        clock.setGravity(Gravity.BOTTOM|Gravity.START);
-        clock.setOnClickListener(v -> launch(new Intent(AlarmClock.ACTION_SHOW_ALARMS)));
-        clock.setOnLongClickListener(this::customize);
-        shadow(clock);
-        timeBox.addView(clock, MATCH, dp(94));
-        TextClock date = new TextClock(this);
+        header.setPadding(dp(8),dp(39),dp(8),dp(16));
+        LinearLayout timeBox = clockBox = row(false);
+        dial=new ClockFace(this);
+        dial.setOnClickListener(v -> launch(new Intent(AlarmClock.ACTION_SHOW_ALARMS)));
+        dial.setOnLongClickListener(v->{editClock();return true;});
+        TextClock date = calendar = new TextClock(this);
         String format = DateFormat.getBestDateTimePattern(Locale.getDefault(),"EEEEMMMMd");
         date.setFormat12Hour(format);
         date.setFormat24Hour(format);
         date.setSingleLine(true);
         date.setTextColor(Color.WHITE);
-        date.setTextSize(15);
-        date.setPadding(dp(4),dp(2),0,dp(7));
+        date.setTextSize(16);
+        date.setPadding(0,0,0,dp(1));
         date.setOnClickListener(v -> launch(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR)));
         date.setOnLongClickListener(this::customize);
         shadow(date);
         timeBox.addView(date,MATCH,WRAP);
+        timeBox.addView(dial,lp(MATCH,dp(98),0));
         header.addView(timeBox,lp(0,WRAP,1));
         controls = new ImageView(this);
         controls.setImageResource(R.drawable.sliders);
@@ -347,6 +363,7 @@ public final class HomeActivity extends Activity {
         controls.setContentDescription(getString(R.string.center));
         controls.setOnClickListener(v -> center());
         header.addView(controls,dp(50),dp(50));
+        alignClock();
         middle.addView(header,MATCH,WRAP);
         middle.addView(new Space(this),lp(MATCH,0,1));
         pins = row(false);
@@ -355,18 +372,41 @@ public final class HomeActivity extends Activity {
         find.setGravity(Gravity.CENTER);
         find.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.search,0,0,0);
         find.setCompoundDrawablePadding(dp(5));
-        find.setPadding(dp(14),0,dp(14),0);
+        find.setPadding(dp(10),0,dp(10),0);
         find.setOnClickListener(v -> {
             if (swapKey != null) goHome();
             else openDrawer(true);
         });
-        LinearLayout.LayoutParams searchParams = lp(WRAP,dp(35),0);
+        LinearLayout.LayoutParams searchParams = lp(WRAP,dp(30),0);
         searchParams.topMargin = dp(7);
-        searchParams.bottomMargin = dp(14);
+        searchParams.bottomMargin = dp(18);
         home.addView(find, searchParams);
         dock = row(true);
         dock.setGravity(Gravity.CENTER);
         home.addView(dock,MATCH,WRAP);
+    }
+
+    private void editClock(){
+        launch(new Intent().setClassName(STUDIO,STUDIO+".StudioActivity").putExtra("org.vos.editClock",true));
+    }
+    private void alignClock(){
+        int usable=Math.min(dp(520),width>0?width-2*side-dp(28):getResources().getDisplayMetrics().widthPixels-dp(28));
+        int dw=usable*design.width/100;
+        int dh=Math.max(dp(30),usable*design.height/100);
+        int px=prefs.contains("centerClock")&&recipe==null?(prefs.getBoolean("centerClock",true)?50:0):design.x;
+        int left=Math.max(0,usable-dw)*px/100;
+        int rest=Math.max(0,usable-dw-left);
+        int space=Math.max(dp(26),Math.min(usable, height-top-bottom-dh-dp(365)));
+        header.setPadding(0,dp(7)+space*design.y/100,0,dp(16));
+        clockBox.setGravity(Gravity.START);
+        clockBox.setPadding(left,0,rest,0);
+        dial.setLayoutParams(lp(MATCH,dh,0));
+        calendar.setGravity(Gravity.CENTER_HORIZONTAL);
+        calendar.setTextSize(usable*design.width/100<dp(180)?12:16);
+        calendar.setTypeface(appearance==2?Typeface.MONOSPACE:Typeface.DEFAULT);
+        calendar.setTextColor(design.color);
+        calendar.setPadding(0,0,0,dp(6));
+        controls.setVisibility(View.GONE);
     }
 
     private int iconSize(int cells, boolean inDock) {
@@ -408,10 +448,10 @@ public final class HomeActivity extends Activity {
             for (int i=0; i<getChildCount(); i++) {
                 View child = getChildAt(i);
                 HomeOrder.Slot slot = (HomeOrder.Slot)child.getTag();
-                int left = w*slot.x/columns, right = w*(slot.x+slot.span)/columns;
+                int left = w*slot.x/columns, right = w*(slot.x+slot.spanX)/columns;
                 child.measure(MeasureSpec.makeMeasureSpec(right-left,MeasureSpec.EXACTLY),
-                        MeasureSpec.makeMeasureSpec(line*slot.span,MeasureSpec.EXACTLY));
-                lines = Math.max(lines,slot.y+slot.span);
+                        MeasureSpec.makeMeasureSpec(line*slot.spanY,MeasureSpec.EXACTLY));
+                lines = Math.max(lines,slot.y+slot.spanY);
             }
             setMeasuredDimension(w,resolveSize(lines*line,heightSpec));
         }
@@ -556,55 +596,70 @@ public final class HomeActivity extends Activity {
         }
     }
 
-    /** A compact folder shows a contact sheet. On a large folder the first
-     * three cells are independent launch targets; the mini-grid opens the rest. */
+    /** One cell opens the folder. Larger footprints expose the leading apps. */
     private void bindFolder(Cell cell, HomeOrder.Folder f) {
+        HomeOrder.FolderSize format = f.size;
+        boolean small = format == HomeOrder.FolderSize.COMPACT;
         cell.pinKey = f.id;
         cell.removeView(cell.icon);
         cell.label.setText(f.name);
         cell.label.setVisibility(prefs.getBoolean("labels",true) ? View.VISIBLE : View.GONE);
-        cell.setContentDescription(f.name + ", " + getString(R.string.folder) + ", " + f.members.size());
+        cell.setContentDescription(f.name + ", " + getString(R.string.folder) + ", " +
+                f.members.size() + ", " + format.label());
         cell.setAlpha(swapKey != null && !swapKey.equals(f.id) ? .6f : 1f);
         LinearLayout tile = row(false);
         int size = iconSize(columns,false);
-        glass(tile, f.large ? 26 : 15, false);
-        int gutter = f.large ? dp(9) : size/10;
+        boolean slim = format.width == 1 || format.height == 1;
+        glass(tile, small ? 15 : slim ? 20 : 26, false);
+        int gutter = small ? size/10 : slim ? dp(4) : dp(8);
         tile.setPadding(gutter,gutter,gutter,gutter);
-        LinearLayout.LayoutParams face = f.large ? lp(MATCH,0,1) : lp(size,size,0);
-        if (f.large) face.setMargins(dp(6),0,dp(6),0);
+        LinearLayout.LayoutParams face = small ? lp(size,size,0) : lp(MATCH,0,1);
+        if (!small) {
+            int inset = dp(columns == 6 ? 3 : 5);
+            face.setMargins(inset,0,inset,0);
+        }
         cell.addView(tile,0,face);
-        if (!f.large) {
+        if (small) {
             mosaic(tile,f,0,f.members.size()<=4?2:3);
             return;
         }
-        for (int i=0; i<2; i++) {
+
+        int direct = format.shortcuts(f.members.size());
+        for (int i=0; i<format.height; i++) {
             LinearLayout strip = row(true);
             tile.addView(strip, lp(MATCH,0,1));
-            for (int j=0; j<2; j++) {
-                int index = i*2+j;
-                if (index == 3) {
+            for (int j=0; j<format.width; j++) {
+                int index = i*format.width+j;
+                View target;
+                if (index == format.width*format.height-1) {
+                    // Taps here bubble to the folder cell. This leaves an area
+                    // for dragging the entire folder as well as opening it.
                     LinearLayout more = row(false);
-                    more.setPadding(dp(6),dp(6),dp(6),dp(6));
-                    if (f.members.size()>3) mosaic(more,f,3,2);
-                    else {
+                    int pad = dp(slim?3:6);
+                    more.setPadding(pad,pad,pad,pad);
+                    if (f.members.size() > direct) {
+                        mosaic(more,f,direct,2);
+                    } else {
                         ImageView symbol = new ImageView(this);
                         symbol.setImageResource(R.drawable.folder_open);
                         symbol.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
                         more.addView(symbol,MATCH,MATCH);
                     }
-                    strip.addView(more,lp(0,MATCH,1));
-                } else if (index >= f.members.size()) strip.addView(new Space(this),lp(0,MATCH,1));
-                else {
+                    target = more;
+                } else if (index < direct) {
                     Apps.Entry entry = installed.get(f.members.get(index));
-                    ImageView preview = mini(entry,dp(4));
+                    ImageView preview = mini(entry,dp(slim?2:4));
                     if (entry != null && swapKey == null) {
                         preview.setContentDescription(entry.name);
                         preview.setOnClickListener(v -> startApp(entry,v));
                         preview.setOnLongClickListener(v -> { folderOptions(f); return true; });
                         HomeMotion.feedback(preview);
                     }
-                    strip.addView(preview,lp(0,MATCH,1));
+                    target = preview;
+                } else {
+                    target = new Space(this);
                 }
+                strip.addView(target,lp(0,MATCH,1));
             }
         }
     }
@@ -663,15 +718,74 @@ public final class HomeActivity extends Activity {
         }
     }
 
+    /** The same grid ratios shown by the picker are used by DesktopGrid. */
+    private View folderSizeGlyph(HomeOrder.FolderSize size, boolean selected) {
+        return new View(this) {
+            final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(Canvas canvas) {
+                float unit = Math.min(getWidth()/4.65f, getHeight()/2.65f);
+                float left = (getWidth()-unit*size.width)/2f;
+                float top = (getHeight()-unit*size.height)/2f;
+                paint.setColor(selected ? 0x65ffffff : 0x32ffffff);
+                canvas.drawRoundRect(left-unit*.22f,top-unit*.22f,
+                        getWidth()-left+unit*.22f,getHeight()-top+unit*.22f,
+                        unit*.42f,unit*.42f,paint);
+                paint.setColor(selected ? Color.WHITE : 0xd9ffffff);
+                for (int y=0;y<size.height;y++) for (int x=0;x<size.width;x++) {
+                    float cx=left+(x+.5f)*unit, cy=top+(y+.5f)*unit, r=.32f*unit;
+                    canvas.drawRoundRect(cx-r,cy-r,cx+r,cy+r,r*.55f,r*.55f,paint);
+                }
+            }
+        };
+    }
+
+    private void folderSizePicker(LinearLayout body, HomeOrder.Folder f) {
+        TextView heading = text(getString(R.string.folder_size),14,true);
+        heading.setPadding(dp(12),dp(10),dp(12),dp(8));
+        body.addView(heading,MATCH,WRAP);
+        LinearLayout choices = row(true);
+        choices.setGravity(Gravity.CENTER);
+        for (HomeOrder.FolderSize size : HomeOrder.FolderSize.values()) {
+            boolean selected = f.size == size;
+            LinearLayout option = row(false);
+            option.setGravity(Gravity.CENTER);
+            option.setSelected(selected);
+            option.setFocusable(true);
+            option.setContentDescription(getString(R.string.folder_size_option,size.label()));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(selected ? 0x49ffffff : 0x18ffffff);
+            bg.setCornerRadius(dp(16));
+            if (selected) bg.setStroke(dp(1.5f),0xf0ffffff);
+            option.setBackground(bg);
+            option.setPadding(dp(2),dp(8),dp(2),dp(8));
+            option.addView(folderSizeGlyph(size,selected),MATCH,dp(33));
+            TextView label = text(size.label(),13,selected);
+            label.setGravity(Gravity.CENTER);
+            label.setSingleLine(true);
+            label.setAutoSizeTextTypeUniformWithConfiguration(9,13,1,TypedValue.COMPLEX_UNIT_SP);
+            option.addView(label,MATCH,dp(23));
+            HomeMotion.feedback(option);
+            option.setOnClickListener(v -> {
+                HomeOrder.Folder current = order.folders.get(f.id);
+                sheet.dismiss();
+                if (current == null || current.size == size) return;
+                v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
+                current.size = size;
+                saveOrder();
+            });
+            LinearLayout.LayoutParams p = lp(0,WRAP,1);
+            p.setMargins(dp(2),0,dp(2),dp(6));
+            choices.addView(option,p);
+        }
+        body.addView(choices,MATCH,WRAP);
+    }
+
     private void folderOptions(HomeOrder.Folder f) {
         if (f == null) return;
         LinearLayout body = menu(f.name);
         choice(body,R.string.open_folder,() -> openFolder(f.id));
         choice(body,R.string.rename,() -> rename(f));
-        choice(body,f.large ? R.string.compact_folder : R.string.large_folder,() -> {
-            f.large = !f.large;
-            saveOrder();
-        });
+        folderSizePicker(body,f);
         choice(body,R.string.folder_add,() -> chooseMember(f));
         choice(body,R.string.unpack,() -> {
             order.unpack(f);
@@ -980,6 +1094,7 @@ public final class HomeActivity extends Activity {
                 consumed = true;
                 MotionEvent cancel = MotionEvent.obtain(e);
                 cancel.setAction(MotionEvent.ACTION_CANCEL);
+                light.touch(cancel);
                 super.dispatchTouchEvent(cancel);
                 cancel.recycle();
                 if (open) goHome();
@@ -995,40 +1110,57 @@ public final class HomeActivity extends Activity {
         root.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
         Intent intent=new Intent().setClassName(STUDIO,STUDIO+".ControlActivity");
         // Project only launcher icon colors onto the wallpaper. No screen capture, labels or external data.
-        if(lens!=null && root.getWidth()>0 && root.getHeight()>0){
-            Bitmap grid=Bitmap.createBitmap(72,160,Bitmap.Config.ARGB_8888);
-            Canvas c=new Canvas(grid);
-            Paint p=new Paint(Paint.FILTER_BITMAP_FLAG);
-            c.drawBitmap(lens,null,new Rect(0,0,72,160),p);
-            iconColors(pins,c,p);iconColors(dock,c,p);
-            Bitmap diffuse=SoftGlass.Scene.diffuse(grid,4);
-            int[] rgb=new int[72*160];
-            diffuse.getPixels(rgb,0,72,0,0,72,160);
+        if(glassEnabled&&lens!=null&&root.getWidth()>0&&root.getHeight()>0){
+            int rw=root.getWidth(),rh=root.getHeight();
+            float k=192f/Math.max(rw,rh);
+            int w=Math.max(1,Math.round(rw*k)),h=Math.max(1,Math.round(rh*k));
+            Bitmap field=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+            Canvas canvas=new Canvas(field);
+            Paint paint=new Paint(Paint.FILTER_BITMAP_FLAG);
+            float scale=Math.max(w/(float)lens.getWidth(),h/(float)lens.getHeight());
+            float x=(w-scale*lens.getWidth())/2,y=(h-scale*lens.getHeight())/2;
+            canvas.drawBitmap(lens,null,new RectF(x,y,w-x,h-y),paint);
+            canvas.scale(w/(float)rw,h/(float)rh);
+            iconColors(pins,canvas,paint);
+            iconColors(dock,canvas,paint);
+            // Diffuse before crossing the process boundary. Only aggregate colours leave Home.
+            Bitmap blurred=SoftGlass.Scene.diffuse(field,9);
+            int[] rgb=new int[w*h];
+            blurred.getPixels(rgb,0,w,0,0,w,h);
             intent.putExtra("org.vos.ambient",rgb);
+            intent.putExtra("org.vos.ambientWidth",w);
         }
         launch(intent);
     }
     private void iconColors(View v,Canvas canvas,Paint paint){
         if(!v.isShown())return;
-        if(v instanceof ImageView && v.getTag() instanceof Apps.Entry) {
-            Bitmap thumb=apps.cached((Apps.Entry)v.getTag());
-            if(thumb==null||thumb.isRecycled())return;
-            int[] at=new int[2];v.getLocationInWindow(at);
-            float left=72f*at[0]/root.getWidth(), top=160f*at[1]/root.getHeight();
-            canvas.drawBitmap(thumb,null,new RectF(left,top,left+72f*v.getWidth()/root.getWidth(),
-                    top+160f*v.getHeight()/root.getHeight()),paint);
-        }else if(v instanceof Cell && ((Cell)v).entry!=null){
+        if(v instanceof Cell && ((Cell)v).entry!=null){
             Cell cell=(Cell)v;
-            Bitmap icon=apps.cached(cell.entry);
-            if(icon==null||icon.isRecycled())return;
-            int[] pos=new int[2];cell.icon.getLocationInWindow(pos);
-            float x=72f*(pos[0]+cell.icon.getWidth()/2f)/root.getWidth();
-            float y=160f*(pos[1]+cell.icon.getHeight()/2f)/root.getHeight();
-            canvas.drawBitmap(icon,null,new RectF(x-5,y-5,x+5,y+5),paint);
+            swatch(cell.icon,cell.entry,canvas,paint);
+        }else if(v instanceof ImageView && v.getTag() instanceof Apps.Entry){
+            swatch(v,(Apps.Entry)v.getTag(),canvas,paint);
         }else if(v instanceof ViewGroup){
-            ViewGroup g=(ViewGroup)v;
-            for(int i=0;i<g.getChildCount();i++)iconColors(g.getChildAt(i),canvas,paint);
+            ViewGroup group=(ViewGroup)v;
+            for(int i=0;i<group.getChildCount();i++)iconColors(group.getChildAt(i),canvas,paint);
         }
+    }
+    private void swatch(View image,Apps.Entry entry,Canvas canvas,Paint paint){
+        Bitmap icon=apps.cached(entry);
+        Rect frame=new Rect();
+        if(icon==null||icon.isRecycled()||!image.getGlobalVisibleRect(frame))return;
+        // White adaptive backgrounds otherwise drown out small coloured foregrounds in a blur.
+        float sum=0,r=0,g=0,b=0;
+        for(int i=1;i<12;i++)for(int j=1;j<12;j++){
+            int c=icon.getPixel(icon.getWidth()*i/12,icon.getHeight()*j/12);
+            int cr=Color.red(c),cg=Color.green(c),cb=Color.blue(c);
+            float saturation=(Math.max(cr,Math.max(cg,cb))-Math.min(cr,Math.min(cg,cb)))/255f;
+            float weight=(.035f+saturation*saturation)*Color.alpha(c);
+            r+=cr*weight;g+=cg*weight;b+=cb*weight;sum+=weight;
+        }
+        if(sum<1)return;
+        float radius=.51f*Math.min(frame.width(),frame.height());
+        paint.setColor(Color.rgb((int)(r/sum),(int)(g/sum),(int)(b/sum)));
+        canvas.drawCircle(frame.exactCenterX(),frame.exactCenterY(),radius,paint);
     }
     private void launch(Intent intent) {
         try { startActivity(intent); }
@@ -1110,6 +1242,13 @@ public final class HomeActivity extends Activity {
             prefs.edit().putBoolean("clock",!clock).apply();
             resize();
         });
+        choice(menu,R.string.clock_design,this::editClock);
+        boolean docked=prefs.getBoolean("dockGlass",false);
+        choice(menu,docked?R.string.dock_clear:R.string.dock_glass,()->{
+            prefs.edit().putBoolean("dockGlass",!docked).apply();
+            refreshGlass();
+        });
+        choice(menu,R.string.center,this::center);
         choice(menu,R.string.settings,() -> launch(new Intent(Settings.ACTION_SETTINGS)));
         choice(menu,R.string.reset,() -> new AlertDialog.Builder(this)
                 .setMessage(R.string.reset_confirm)

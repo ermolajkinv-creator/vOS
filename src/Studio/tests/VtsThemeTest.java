@@ -1,5 +1,6 @@
 package org.vos.studio;
 
+import org.vos.glass.ClockDesign;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -21,6 +22,64 @@ public final class VtsThemeTest {
         throw new AssertionError("Unexpectedly accepted invalid input");
     }
     private static void invalid(String value){invalid(value.getBytes(StandardCharsets.UTF_8));}
+    private static String with(String json,String fields) {
+        return "{"+fields+","+json.substring(1);
+    }
+    private static String dial(String value) {return "\"dial\":\""+value+"\"";}
+
+    private static void styles(String legacy)throws Exception{
+        VtsTheme old=VtsTheme.parse(legacy);
+        check(old.glassEnabled&&!old.frosted&&old.appearance==0&&old.dial==null);
+        for(boolean enabled:new boolean[]{false,true}){
+            for(boolean frosted:new boolean[]{false,true}){
+                VtsTheme theme=VtsTheme.parse(with(legacy,"\"glassEnabled\":"+enabled+",\"frosted\":"+frosted));
+                VtsTheme restored=VtsTheme.parse(theme.json());
+                check(restored.frosted==frosted&&restored.glassEnabled==enabled);
+            }
+        }
+        invalid(with(legacy,"\"frosted\":false,\"frosted\":true"));
+        for(String bad:new String[]{"0","1","null","\"true\"","\"false\""})
+            invalid(with(legacy,"\"frosted\":"+bad));
+
+        for(int mode=0;mode<=2;mode++){
+            String field="\"appearance\":"+mode;
+            VtsTheme simple=VtsTheme.parse(with(legacy,field));
+            check(simple.appearance==mode&&simple.dial==null);
+            check(VtsTheme.parse(simple.json()).appearance==mode);
+            String recipe=ClockDesign.defaults(mode).encode();
+            VtsTheme custom=VtsTheme.parse(with(legacy,field+","+dial(recipe)));
+            check(custom.appearance==mode&&recipe.equals(custom.dial));
+            VtsTheme restored=VtsTheme.parse(custom.json());
+            check(restored.appearance==mode&&restored.dial.equals(recipe));
+        }
+        invalid(with(legacy,"\"appearance\":0,\"appearance\":1"));
+        for(String bad:new String[]{"-1","3","1.0","1e0","\"1\"","true","null","{}","[]"})
+            invalid(with(legacy,"\"appearance\":"+bad));
+
+        // A dial is independent of appearance. Its weight need not be a multiple of 50.
+        String recipe="5,4,0,100,701,58,57,50,18,FFE5B3,D5CDFF,77,1,0,FFDBAB";
+        VtsTheme normalized=VtsTheme.parse(with(legacy,dial("00"+recipe.toLowerCase(java.util.Locale.ROOT))));
+        check(normalized.appearance==0&&normalized.dial.equals(recipe));
+        for(String value:new String[]{"0,0,0,20,200,25,8,0,0,000000,000000,25,0,0,000000",
+                "5,5,3,100,800,96,75,100,100,FFFFFF,FFFFFF,151,1,1,FFFFFF"})
+            check(value.equals(VtsTheme.parse(with(legacy,dial(value))).dial));
+        invalid(with(legacy,dial(recipe)+","+dial(recipe)));
+        for(String bad:new String[]{"null","true","0","[]","{}"})invalid(with(legacy,"\"dial\":"+bad));
+        for(String bad:new String[]{"",recipe+",",recipe.substring(0,recipe.lastIndexOf(',')),
+                new String(new char[101]).replace('\0','1')})invalid(with(legacy,dial(bad)));
+        int[] min={0,0,0,20,200,25,8,0,0,-1,-1,25,0,0,-1};
+        int[] max={5,5,3,100,800,96,75,100,100,-1,-1,151,1,1,-1};
+        for(int i=0;i<min.length;i++){
+            String[] parts=recipe.split(",");
+            String[] invalidValues=min[i]==-1
+                    ?new String[]{"#AAFF00","FFFFFF00","FFF","00GGFF",""}
+                    :new String[]{""+(min[i]-1),""+(max[i]+1),"0000"," 1","1.0","１",""};
+            for(String value:invalidValues){
+                parts[i]=value;
+                invalid(with(legacy,dial(String.join(",",parts))));
+            }
+        }
+    }
     public static void main(String[] args)throws Exception{
         String name="🏝"+new String(new char[39]).replace('\0','я');
         VtsTheme exact=new VtsTheme("  "+name+"  ","#0dF278",4,100,6,1,800,true);
@@ -29,6 +88,7 @@ public final class VtsThemeTest {
         check(exact.glassEnabled&&json.contains("\"glassEnabled\":true"));
         String legacy=json.replace(",\"glassEnabled\":true","");
         check(VtsTheme.parse(legacy).glassEnabled&&VtsTheme.parse(legacy).json().equals(json));
+        styles(legacy);
         VtsTheme flat=new VtsTheme(name,"#0DF278",4,100,6,1,800,true,false);
         check(flat.json().contains("\"glassEnabled\":false"));
         VtsTheme restored=VtsTheme.parse(flat.json());
@@ -49,6 +109,8 @@ public final class VtsThemeTest {
         invalid(json.replace("{","{\"unknown\":1,"));
         invalid(json.replace("\"version\":1,",""));
         invalid(json.replace("\"version\":1","\"version\":2"));
+        invalid(json.replace("\"wallpaper\":4","\"wallpaper\":8"));
+        invalid(json.replace("\"wallpaper\":4","\"wallpaper\":-1"));
         invalid(json.replace("true","1"));
         invalid(json.replace("true","\"true\""));
         invalid(json.replace("#0DF278","#AABBCCDD"));
@@ -61,6 +123,16 @@ public final class VtsThemeTest {
         for(String path:args)try(InputStream input=Files.newInputStream(Paths.get(path))){
             VtsTheme theme=VtsTheme.parse(input);
             check(VtsTheme.parse(theme.json()).json().equals(theme.json()));
+            String file=Paths.get(path).getFileName().toString();
+            if(file.equals("expressive.vts")||file.equals("dots.vts")){
+                int mode=file.equals("expressive.vts")?1:2;
+                check(theme.appearance==mode&&theme.wallpaper==mode+5&&theme.glassEnabled);
+                check(theme.accent.equals(mode==1?"#B19AFF":"#E53D38"));
+                check(ClockDesign.defaults(mode).encode().equals(theme.dial));
+            }else if(file.equals("frost.vts")){
+                check(theme.appearance==0&&theme.frosted&&theme.glassEnabled);
+                check(theme.wallpaper==5&&theme.glass==58);
+            }
             System.out.println(theme.name+" OK");
         }
         System.out.println("VTS v1 validation and round trips OK");

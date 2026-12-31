@@ -13,14 +13,44 @@ import unicodedata
 LIMIT = 32768
 RANGES = {
     "version": (1, 1),
-    "wallpaper": (0, 4),
+    "wallpaper": (0, 7),
     "glass": (0, 100),
     "columns": (4, 6),
     "clock": (0, 1),
     "weight": (200, 800),
+    "appearance": (0, 2),
 }
-REQUIRED = set(RANGES) | {"name", "accent", "themedIcons"}
-FIELDS = REQUIRED | {"glassEnabled"}
+REQUIRED = (set(RANGES) - {"appearance"}) | {"name", "accent", "themedIcons"}
+FIELDS = REQUIRED | {"glassEnabled", "frosted", "appearance", "dial"}
+# Порядок совпадает с ClockDesign.encode(). Три значения RGB идут без решётки.
+DIAL = (
+    ("layout", 0, 5), ("family", 0, 5), ("effect", 0, 3),
+    ("opacity", 20, 100), ("weight", 200, 800), ("width", 25, 96),
+    ("height", 8, 75), ("x", 0, 100), ("y", 0, 100),
+    ("color", None, None), ("minuteColor", None, None),
+    ("lockWidth", 25, 151), ("rounded", 0, 1), ("italic", 0, 1),
+    ("lockColor", None, None),
+)
+
+
+def decode_dial(raw):
+    """Проверяет строку часов и приводит её к тому же виду, что и vOS."""
+    if type(raw) is not str or len(raw) > 100:
+        raise ValueError("Для dial нужна строка длиной до 100 символов")
+    values = raw.split(",")
+    if len(values) != len(DIAL):
+        raise ValueError("В dial должно быть 15 параметров через запятую")
+    for i, (key, low, high) in enumerate(DIAL):
+        value = values[i]
+        if low is None:
+            if not re.fullmatch(r"[0-9A-Fa-f]{6}", value):
+                raise ValueError(f"В dial для {key} нужен цвет RRGGBB без знака #")
+            values[i] = value.upper()
+        else:
+            if not re.fullmatch(r"[0-9]{1,3}", value) or not low <= int(value) <= high:
+                raise ValueError(f"В dial для {key} нужно целое число от {low} до {high}")
+            values[i] = str(int(value))
+    return ",".join(values)
 
 
 def unique_fields(pairs):
@@ -54,6 +84,9 @@ def validate(data):
     if extra:
         raise ValueError("Неизвестные поля " + ", ".join(map(ascii, sorted(extra))))
 
+    theme.setdefault("appearance", 0)
+    if "dial" in theme:
+        theme["dial"] = decode_dial(theme["dial"])
     for key, (low, high) in RANGES.items():
         value = theme[key]
         # bool в Python наследуется от int, но в JSON это отдельный тип.
@@ -62,7 +95,8 @@ def validate(data):
     if theme["weight"] % 50:
         raise ValueError("Значение weight должно быть кратно 50")
     theme.setdefault("glassEnabled", True)
-    for key in ("themedIcons", "glassEnabled"):
+    theme.setdefault("frosted", False)
+    for key in ("themedIcons", "glassEnabled", "frosted"):
         if type(theme[key]) is not bool:
             raise ValueError(f"Поле {key} принимает только true или false")
     accent = theme["accent"]
@@ -93,9 +127,9 @@ def self_test():
 
     raw = encode(good)
     full = raw.ljust(LIMIT)
-    if validate(full) != dict(good, accent="#D3AA00", glassEnabled=True):
+    if validate(full) != dict(good, accent="#D3AA00", glassEnabled=True, frosted=False, appearance=0):
         raise RuntimeError("Ошибка проверки граничного размера")
-    edge = dict(good, name=" 🪷" + "я" * 39 + " ", wallpaper=4, glass=100,
+    edge = dict(good, name=" 🪷" + "я" * 39 + " ", wallpaper=7, glass=100,
                 columns=6, clock=1, weight=800, themedIcons=True)
     if validate(encode(edge))["name"] != edge["name"].strip():
         raise RuntimeError("Ошибка подсчёта символов имени")
@@ -105,7 +139,49 @@ def self_test():
         if parsed["glassEnabled"] is not enabled or parsed["glass"] != 87:
             raise RuntimeError("Ошибка переключателя жидкого стекла")
 
+    valid_count = 4
+    for frosted in (True, False):
+        parsed = validate(encode(dict(good, frosted=frosted, glassEnabled=False)))
+        if parsed["frosted"] is not frosted or parsed["glassEnabled"]:
+            raise RuntimeError("Настройка матового стекла не сохранилась")
+        valid_count += 1
+    frost = validate(encode(dict(good, appearance=0, wallpaper=5, glass=58,
+                                 frosted=True, glassEnabled=True)))
+    if (frost["appearance"], frost["wallpaper"], frost["glass"],
+            frost["glassEnabled"], frost["frosted"]) != (0, 5, 58, True, True):
+        raise RuntimeError("Ошибка проверки параметров матового стекла")
+    valid_count += 1
+    for mode in (0, 1, 2):
+        parsed = validate(encode(dict(good, appearance=mode)))
+        if parsed["appearance"] != mode or "dial" in parsed:
+            raise RuntimeError("У темы без dial изменился режим или появились часы")
+        valid_count += 1
+    # Толщина внутри dial не привязана к шагу 50 поля weight в объекте темы.
+    sample = "005,4,0,100,701,58,57,50,18,ffe5b3,d5cdff,77,1,0,ffdbab"
+    dial = "5,4,0,100,701,58,57,50,18,FFE5B3,D5CDFF,77,1,0,FFDBAB"
+    if validate(encode(dict(good, dial=sample)))["dial"] != dial:
+        raise RuntimeError("Ошибка нормализации dial без appearance")
+    valid_count += 1
+    for bound in (1, 2):
+        edge_dial = ",".join(str(item[bound]) if item[bound] is not None
+                             else ("000000" if bound == 1 else "FFFFFF") for item in DIAL)
+        if validate(encode(dict(good, dial=edge_dial)))["dial"] != edge_dial:
+            raise RuntimeError("Ошибка граничных значений dial")
+        valid_count += 1
+    for mode, wallpaper, accent, face in (
+        (1, 6, "#B19AFF", "5,4,0,100,700,58,57,50,18,FFE5B3,D5CDFF,77,1,0,FFDBAB"),
+        (2, 7, "#E53D38", "0,5,0,100,500,78,21,4,18,FFFFFF,FF5449,65,0,0,FFFFFF"),
+    ):
+        parsed = validate(encode(dict(good, appearance=mode, wallpaper=wallpaper,
+                                      accent=accent, dial=face)))
+        if (parsed["appearance"], parsed["wallpaper"], parsed["accent"],
+                parsed["glassEnabled"], parsed.get("dial")) != (mode, wallpaper, accent, True, face):
+            raise RuntimeError(f"Ошибка проверки параметров оформления для режима {mode}")
+        valid_count += 1
     invalid = [b'{"glassEnabled":true,"glassEnabled":false,' + raw[1:],
+               b'{"frosted":true,"frosted":false,' + raw[1:],
+               b'{"appearance":1,"appearance":2,' + raw[1:],
+               b'{"dial":"' + dial.encode() + b'","dial":"' + dial.encode() + b'",' + raw[1:],
                encode(dict(good, glassEnabled=False, glass=101)),
                full + b" ", b"\xff", b"\xef\xbb\xbf" + raw, b"[]", b"null",
                raw + raw, b'{"version":1,' + raw[1:], b"[" * 2000 + b"]" * 2000,
@@ -122,16 +198,25 @@ def self_test():
         "weight": [225],
         "themedIcons": [0, 1, "true", None],
         "glassEnabled": [0, 1, "true", "false", None],
+        "frosted": [0, 1, "true", "false", None],
+        "dial": [None, 1, True, [], {}, "", dial + ",", dial.rsplit(",", 1)[0], "1" * 101],
     }.items():
         for value in bad:
             invalid.append(encode(dict(good, **{field: value})))
+    for i, (_, low, high) in enumerate(DIAL):
+        bad = (["#AA55CC", "FFF", "FFFFFF00", "GG0000", ""] if low is None
+               else [str(low-1), str(high+1), "0000", " 1", "1.0", "１", ""])
+        for value in bad:
+            parts = dial.split(",")
+            parts[i] = value
+            invalid.append(encode(dict(good, dial=",".join(parts))))
     for number, payload in enumerate(invalid, 1):
         try:
             validate(payload)
         except ValueError:
             continue
         raise RuntimeError(f"Принят недопустимый пример №{number}")
-    print(f"Самопроверка пройдена. Проверено случаев — {len(invalid) + 4}")
+    print(f"Самопроверка пройдена. Проверено случаев — {len(invalid) + valid_count}")
 
 
 def main():

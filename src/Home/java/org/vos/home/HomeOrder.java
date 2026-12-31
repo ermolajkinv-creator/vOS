@@ -14,11 +14,35 @@ final class HomeOrder {
     final ArrayList<String> home = new ArrayList<>(), dock = new ArrayList<>();
     final LinkedHashMap<String,Folder> folders = new LinkedHashMap<>();
 
+    enum FolderSize {
+        COMPACT(1,1), TALL(1,2), WIDE(2,1), LARGE(2,2), PANORAMA(4,2);
+
+        final int width, height;
+        FolderSize(int width, int height) {
+            this.width = width;
+            this.height = height;
+        }
+
+        String label() { return width + "×" + height; }
+
+        static FolderSize decode(String value) {
+            // Previous launchers stored only the large-folder switch.
+            if ("1".equals(value)) return LARGE;
+            for (FolderSize size : values()) if (size.label().equals(value)) return size;
+            return COMPACT;
+        }
+
+        int shortcuts(int members) {
+            // Keep the last cell available for the full folder, even when full.
+            return Math.min(members, width * height - 1);
+        }
+    }
+
     static final class Folder {
         final String id;
         final ArrayList<String> members = new ArrayList<>();
         String name;
-        boolean large;
+        FolderSize size = FolderSize.COMPACT;
         Folder(String id, String name) { this.id = id; rename(name); }
         void rename(String value) {
             String trimmed = value.replaceAll("[\\p{Cntrl}]+"," ").trim();
@@ -118,7 +142,7 @@ final class HomeOrder {
     String encodeFolders() {
         StringBuilder out = new StringBuilder();
         for (Folder f : folders.values()) {
-            out.append(f.id).append('\t').append(f.large ? 1 : 0).append('\t').append(f.name);
+            out.append(f.id).append('\t').append(f.size.label()).append('\t').append(f.name);
             for (String key : f.members) out.append('\t').append(key);
             out.append('\n');
         }
@@ -136,7 +160,7 @@ final class HomeOrder {
             if (fields.length < 4 || !fields[0].startsWith("folder:")) continue;
             Folder f = new Folder(fields[0],fields[2]);
             if (f.name == null) continue;
-            f.large = fields[1].equals("1");
+            f.size = FolderSize.decode(fields[1]);
             for (int i=3;i<fields.length;i++) if (installed.contains(fields[i])) f.members.add(fields[i]);
             parsed.put(f.id,f);
         }
@@ -158,9 +182,9 @@ final class HomeOrder {
 
     static final class Slot {
         final String key;
-        final int x, y, span;
-        Slot(String key, int x, int y, int span) {
-            this.key = key; this.x = x; this.y = y; this.span = span;
+        final int x, y, spanX, spanY;
+        Slot(String key, int x, int y, int spanX, int spanY) {
+            this.key = key; this.x = x; this.y = y; this.spanX = spanX; this.spanY = spanY;
         }
     }
 
@@ -171,15 +195,18 @@ final class HomeOrder {
         ArrayList<Slot> slots = new ArrayList<>();
         for (String key : home) {
             Folder f = folders.get(key);
-            int span = f != null && f.large ? 2 : 1;
-            outer: for (int y=0; y<rows.length; y++) {
-                for (int x=0; x<=columns-span; x++) {
-                    int mask = ((1<<span)-1)<<x;
-                    int last = y+span-1;
+            FolderSize size = f == null ? FolderSize.COMPACT : f.size;
+            int width = Math.min(columns, size.width);
+            int height = size.height;
+            outer: for (int y=0; y+height<=rows.length; y++) {
+                for (int x=0; x<=columns-width; x++) {
+                    int mask = ((1<<width)-1)<<x;
+                    // Every supported size occupies either one or two rows.
+                    int last = y+height-1;
                     if (((rows[y]|rows[last]) & mask) != 0) continue;
                     rows[y] |= mask;
                     rows[last] |= mask;
-                    slots.add(new Slot(key,x,y,span));
+                    slots.add(new Slot(key,x,y,width,height));
                     break outer;
                 }
             }

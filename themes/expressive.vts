@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "name": "Мозаика",
+  "accent": "#B19AFF",
+  "wallpaper": 6,
+  "glass": 85,
+  "columns": 4,
+  "clock": 1,
+  "weight": 700,
+  "themedIcons": true,
+  "glassEnabled": true,
+  "appearance": 1,
+  "dial": "5,4,0,100,700,58,57,50,18,FFE5B3,D5CDFF,77,1,0,FFDBAB"
+}

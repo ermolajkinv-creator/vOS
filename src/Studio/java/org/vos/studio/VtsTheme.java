@@ -1,5 +1,6 @@
 package org.vos.studio;
 
+import org.vos.glass.ClockDesign;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -16,6 +17,18 @@ final class VtsTheme {
     final String name,accent;
     final int wallpaper,glass,columns,clock,weight;
     final boolean themedIcons,glassEnabled;
+    int appearance;
+    boolean frosted;
+    VtsTheme frost(boolean matte){frosted=matte;return this;}
+    String material(){
+        if(appearance==1)return "Expressive";
+        if(appearance==2)return "Nothing";
+        return glassEnabled?(frosted?"Матовое ":"Жидкое ")+glass+" %":"Без стекла";
+    }
+    String dial;
+    VtsTheme customize(int mode,String face)throws IOException{
+        appearance=range(mode,0,2);dial=face==null?null:ClockDesign.decode(face).encode();return this;
+    }
 
     VtsTheme(String name,String accent,int wallpaper,int glass,int columns,int clock,
              int weight,boolean themedIcons) throws IOException {
@@ -27,7 +40,7 @@ final class VtsTheme {
         this.name=cleanName(name);
         if(!accent.matches("#[A-Fa-f0-9]{6}"))throw new IOException("accent");
         this.accent=accent.toUpperCase(Locale.ROOT);
-        this.wallpaper=range(wallpaper,0,4);this.glass=range(glass,0,100);
+        this.wallpaper=range(wallpaper,0,7);this.glass=range(glass,0,100);
         this.columns=range(columns,4,6);this.clock=range(clock,0,1);
         this.weight=range(weight,200,800);
         if(weight%50!=0)throw new IOException("weight");
@@ -62,7 +75,8 @@ final class VtsTheme {
         return "{\"version\":1,\"name\":\""+escaped+"\",\"accent\":\""+accent+"\",\"wallpaper\":"+wallpaper+
                ",\"glass\":"+glass+",\"columns\":"+columns+",\"clock\":"+clock+
                ",\"weight\":"+weight+",\"themedIcons\":"+themedIcons+
-               ",\"glassEnabled\":"+glassEnabled+"}\n";
+               ",\"glassEnabled\":"+glassEnabled+(frosted?",\"frosted\":true":"")+(appearance==0?"":",\"appearance\":"+appearance)+
+               (dial==null?"":",\"dial\":\""+dial+"\"")+"}\n";
     }
 
     static VtsTheme parse(InputStream input) throws IOException {
@@ -146,21 +160,24 @@ final class VtsTheme {
                 if(fields.containsKey(key))throw error();
                 require(':');
                 switch(key){
-                    case "name":case "accent":fields.put(key,string());break;
-                    case "themedIcons":case "glassEnabled":fields.put(key,flag());break;
+                    case "name":case "accent":case "dial":fields.put(key,string());break;
+                    case "frosted":case "themedIcons":case "glassEnabled":fields.put(key,flag());break;
                     case "version":case "wallpaper":case "glass":case "columns":
-                    case "clock":case "weight":fields.put(key,number());break;
+                    case "clock":case "weight":case "appearance":fields.put(key,number());break;
                     default:throw error();
                 }
             }while(take(','));
             require('}');space();
+            Integer mode=(Integer)fields.remove("appearance");
+            String dial=(String)fields.remove("dial");
+            Boolean matte=(Boolean)fields.remove("frosted");
             Boolean glassEnabled=(Boolean)fields.remove("glassEnabled");
             if(pos!=text.length()||fields.size()!=9||!Integer.valueOf(1).equals(fields.get("version")))throw error();
             return new VtsTheme((String)fields.get("name"),(String)fields.get("accent"),
                 (Integer)fields.get("wallpaper"),(Integer)fields.get("glass"),
                 (Integer)fields.get("columns"),(Integer)fields.get("clock"),
                 (Integer)fields.get("weight"),(Boolean)fields.get("themedIcons"),
-                glassEnabled==null||glassEnabled);
+                glassEnabled==null||glassEnabled).customize(mode==null?0:mode,dial).frost(Boolean.TRUE.equals(matte));
         }
     }
 }

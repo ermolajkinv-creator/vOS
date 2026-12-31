@@ -15,8 +15,8 @@ import android.widget.*;
 import java.util.*;
 
 abstract class GlassActivity extends Activity {
-    int style,amount,accent;
-    boolean glassEnabled;
+    int style,amount,accent,appearance;
+    boolean glassEnabled,frosted;
     String accentHex;
     final SoftGlass.Scene light=new SoftGlass.Scene();
     @Override public boolean dispatchTouchEvent(MotionEvent event){
@@ -32,6 +32,8 @@ abstract class GlassActivity extends Activity {
     int clamp(int x,int a,int b){return Math.max(a,Math.min(x,b));}
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
+        appearance=clamp(FirstBoot.read(this,"vos_appearance",0),0,2);
+        frosted=FirstBoot.read(this,"vos_frosted",0)!=0;
         glassEnabled=FirstBoot.read(this,"vos_glass_enabled",1)!=0;
         style=FirstBoot.style(this);amount=clamp(FirstBoot.read(this,"vos_glass",75),0,100);
         getWindow().setDecorFitsSystemWindows(false);
@@ -41,7 +43,7 @@ abstract class GlassActivity extends Activity {
         back.setScaleType(ImageView.ScaleType.CENTER_CROP);
         root.addView(back,match());
         View dim=new View(this);
-        root.addView(dim,match()); dim.setBackgroundColor(this instanceof ControlActivity?0x5800091d:0x61000b20);
+        root.addView(dim,match()); dim.setBackgroundColor(this instanceof ControlActivity?0x5704060e:0x61000b20);
         scroll=new ScrollView(this);
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);scroll.setVerticalScrollBarEnabled(false);
         scroll.setFillViewport(true);
@@ -52,9 +54,12 @@ abstract class GlassActivity extends Activity {
         scroll.setOnApplyWindowInsetsListener((v,in)->{
             Insets cut=in.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
             int margin=Math.max(dp(20),(getResources().getDisplayMetrics().widthPixels-dp(470))/2);
+            if(this instanceof ControlActivity)
+                margin=Math.max(margin,Math.round((getResources().getDisplayMetrics().widthPixels-cut.left-cut.right)*.084f));
             scroll.setPadding(cut.left,cut.top,cut.right,cut.bottom);
             scroll.setClipToPadding(true);
-            page.setPadding(margin,dp(18),margin,dp(28));
+            int gap=this instanceof ControlActivity?clamp(getResources().getConfiguration().screenHeightDp/14-24,12,appearance==1?23:44):18;
+            page.setPadding(margin,dp(gap),margin,dp(20));
             return in;
         });
         setContentView(root);
@@ -70,13 +75,15 @@ abstract class GlassActivity extends Activity {
     void backdrop(){
         if(accentHex==null)accentHex=FirstBoot.accent(this,style);
         accent=Color.parseColor(accentHex);
-        if(!glassEnabled){
+        light.style(appearance,accent);light.frosted(frosted);
+        if(!glassEnabled||appearance!=0){
             light.solid();blurPasses=-1;middle=null;
             back.setImageDrawable(null);
-            back.setBackgroundColor(0xff171f32);return;
+            back.setBackgroundColor(appearance==2?0xff050505:appearance==1?
+                Color.rgb(9+Color.red(accent)/14,9+Color.green(accent)/14,9+Color.blue(accent)/14):0xff171f32);return;
         }
         back.setBackgroundColor(Color.TRANSPARENT);
-        int passes=Math.max(1,11-amount/9);
+        int passes=frosted?35-amount/5:Math.max(1,11-amount/9);
         if(loaded==style && passes==blurPasses){
             light.set(middle,amount);
             return;
@@ -89,12 +96,15 @@ abstract class GlassActivity extends Activity {
         }
         blurPasses=passes;
         int[] rgb=this instanceof ControlActivity?getIntent().getIntArrayExtra("org.vos.ambient"):null;
-        Bitmap base=rgb!=null && rgb.length==72*160?
-            Bitmap.createBitmap(rgb,72,160,Bitmap.Config.ARGB_8888):Bitmap.createScaledBitmap(source,72,160,true);
+        int width=getIntent().getIntExtra("org.vos.ambientWidth",72);
+        boolean fromHome=rgb!=null&&width>0&&width<=192&&rgb.length>=width&&
+                rgb.length%width==0&&rgb.length/width<=192;
+        Bitmap base=fromHome?Bitmap.createBitmap(rgb,width,rgb.length/width,Bitmap.Config.ARGB_8888):
+                Bitmap.createScaledBitmap(source,86,192,true);
         middle=SoftGlass.Scene.diffuse(base,passes);
         light.set(middle,amount);
         // The sheet is more diffused than the interior of a lens. No full-size offscreen bitmap.
-        Bitmap far=SoftGlass.Scene.diffuse(middle,23);
+        Bitmap far=SoftGlass.Scene.diffuse(middle,fromHome?13:24);
         back.setImageBitmap(far);
         ((BitmapDrawable)back.getDrawable()).setFilterBitmap(true);
     }
@@ -103,7 +113,7 @@ abstract class GlassActivity extends Activity {
     LinearLayout row(){LinearLayout l=new LinearLayout(this);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
     TextView txt(CharSequence s,float size,int weight,int color){
         TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);
-        t.setTypeface(Typeface.create(Typeface.DEFAULT,weight,false));t.setIncludeFontPadding(false);
+        t.setTypeface(Typeface.create(appearance==2&&size>17?Typeface.MONOSPACE:Typeface.DEFAULT,weight,false));t.setIncludeFontPadding(false);
         t.setGravity(Gravity.CENTER_VERTICAL);t.setLetterSpacing(size>22?-.04f:-.01f);
         return t;
     }

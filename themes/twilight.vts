@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "name": "Сиреневый вечер",
+  "accent": "#8656EE",
+  "wallpaper": 3,
+  "glass": 85,
+  "columns": 4,
+  "clock": 0,
+  "weight": 500,
+  "themedIcons": true,
+  "glassEnabled": true
+}

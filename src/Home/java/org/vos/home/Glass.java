@@ -8,9 +8,8 @@ import android.view.View;
 
 /** Wallpapers are sampled once per theme, off the UI thread. No storage permissions. */
 final class Glass extends Drawable {
-    static final int[] TINT = {0xff94cdff, 0xffffb894, 0xff91ead6, 0xffc5b2ff, 0xffc2c6cb};
 
-    static Bitmap lensSource(Context context, int style) {
+    static Bitmap lensSource(Context context,int style,boolean frosted) {
         try {
             Resources r = context.createPackageContext("org.vos.studio", 0).getResources();
             int id = r.getIdentifier("wall" + style, "drawable", "org.vos.studio");
@@ -31,7 +30,7 @@ final class Glass extends Drawable {
                     Math.max(1, Math.round(source.getWidth() * scale)),
                     Math.max(1, Math.round(source.getHeight() * scale)), true);
             if (source != blurred) source.recycle();
-            return org.vos.glass.SoftGlass.Scene.diffuse(blurred,5);
+            return org.vos.glass.SoftGlass.Scene.diffuse(blurred,frosted?27:5);
         } catch (Exception unavailable) {
             return null;
         }

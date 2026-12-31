@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "name": "Сияние",
+  "accent": "#397CFF",
+  "wallpaper": 5,
+  "glass": 90,
+  "columns": 4,
+  "clock": 1,
+  "weight": 550,
+  "themedIcons": false,
+  "glassEnabled": true
+}
